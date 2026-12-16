@@ -149,12 +149,11 @@ function item(id,pos='',folderPosition=''){
   (pin?'<span class="fixed">'+svg('pin',11)+'</span>':'')+'</div><span class="appname">'+esc(it.name)+'</span></div>';
 }
 function pageCard(pg,n){
- const where=P.positions(pg,snap.items),can=editable(),ids=P.flatten(pg).filter(i=>scores[i]);
+ const where=P.positions(pg,snap.items),can=editable();
  const buttons=[['first','up','设为首页',n===0],['left','prev','前移一页',n===0],['right','next','后移一页',n===layout().pages.length-1]]
  .filter(row=>!row[3]).map(([op,k,label])=>control(op,k,label,'data-page="'+n+'"',!can)).join('');
- const links=P.flatten(pg).filter(i=>snap.items[i].kind==='webclip').length;
  const words=['首页','第二页','第三页','第四页','第五页'];
- return '<section class="sheet"><div class="sheetHead"><h3>'+(words[n]||'第 '+(n+1)+' 页')+'</h3><small>'+(ids.length?ids.length+' 个 App':'')+(links?(ids.length?' · ':'')+links+' 个网页':'')+'</small><span class="flex"></span>'+buttons+'</div><div class="grid" data-to="'+n+'">'+pg.map((id,i)=>{
+ return '<section class="sheet"><div class="sheetHead"><h3>'+(words[n]||'第 '+(n+1)+' 页')+'</h3><span class="flex"></span>'+buttons+'</div><div class="grid" data-to="'+n+'">'+pg.map((id,i)=>{
   const {r,c,h,w}=where[i];
   return item(id,'style="grid-area:'+r+'/'+c+'/span '+h+'/span '+w+'"',n+','+i);
  }).join('')+'</div></section>';
