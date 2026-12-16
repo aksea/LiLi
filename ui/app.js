@@ -34,7 +34,7 @@ const rpc=async(action,params={})=>{
   return res;
 };
 
-let snap,prefs={},pref,draft,online=false,reading=false,history=[],future=[],dragged,toastTimer,focusHint='',readHint='',busy=false;
+let snap,prefs={},pref,draft,online=false,reading=false,history=[],future=[],dragged,toastTimer,candidate=null,waiting=false,readHint='',busy=false;
 let mode='draft',tab='all',sort='count',trial=null,options={},tray=new Set();
 const view={freq:false,numbers:false,actions:false,swap:true};
 let scores={}, iconMemo=new Map();
@@ -44,7 +44,6 @@ const editable=()=>mode==='draft'&&!trial;
 const changed=()=>snap&&draft&&!P.same(snap.layout,draft);
 const query=()=>$('query').value.trim().toLowerCase();
 const match=id=>!query()||(snap.items[id].name+' '+snap.items[id].bundle).toLowerCase().includes(query());
-const appIds=(l)=>P.home(l,snap.items);
 const tags=['几乎每天','每周','偶尔','无记录'];
 const tiers=['daily','weekly','rare','never'];
 function grade(id){
@@ -97,7 +96,7 @@ function configure(data){
  snap=data.snapshot;if(!snap)return;
  prefs.byDevice??={};pref=prefs.byDevice[snap.device]??={};
  for(const k of ['pin','omit'])pref[k]=(pref[k]||[]).filter(i=>snap.items[i]?.kind==='app');
- mode='draft';history=[];future=[];trial=null;tray.clear();focusHint='';
+ mode='draft';history=[];future=[];trial=null;tray.clear();candidate=null;waiting=false;
  draft=P.clone(snap.layout);
  if(pref.custom?.base===snap.base){
    try{draft=P.check(pref.custom.layout,snap.items);}catch{delete pref.custom;}
@@ -248,7 +247,8 @@ function render(){
  $('device').disabled=reading;
  for(const k of ['undo','redo'])document.querySelector('[data-do="'+k+'"]').disabled=!visible||(!editable()&&!P.folders(draft))||!!trial||!(k==='undo'?history:future).length;
  $('aside').hidden=!visible;
- $('smart').disabled=!visible;
+ $('smart').disabled=!visible||!pref.usage;
+ $('smart').title=visible&&!pref.usage?'读取使用记录后即可预览':'按使用频率预览桌面，确认后再应用';
  if(!snap){
   $('stage').innerHTML='<div class="starter"><i>'+svg('phone',36)+'</i><h2>连接你的 iPhone</h2><p>插入数据线，解锁手机并信任这台 Mac。</p>'+btn('read','从 iPhone 读取','primary')+'</div>';return;
  }
@@ -259,8 +259,16 @@ function render(){
  $('backToUsage').hidden=!smart;
  $('search').hidden=smart;
  $('sideHead').innerHTML=smart?'<h2>梨一下！</h2><span class="flex"></span>'+btn('apps',svg('close',16),'round close','aria-label="关闭整理预览"'):
- '<h2>使用频率</h2><span class="flex"></span>'+btn('usage',(pref.usage?dates(pref.usage):'导入统计')+svg('down',13),'text','title="查看和更新统计"');
- if(!smart)$('sideFoot').innerHTML=btn('usage',(pref.usage?(demo?'模拟记录':stale()?'更新统计':focusHint?'本机缓存':'最近记录')+' · '+esc(pref.usage.last.slice(5)):'导入使用记录'),'text');
+ '<h2>使用频率</h2><span class="flex"></span>'+(pref.usage?'<small>'+esc(dates(pref.usage))+'</small>':'');
+ if(!smart){
+   $('sideFoot').replaceChildren();
+   if(!pref.usage&&!reading){
+     $('sideFoot').innerHTML=!online?'<small>连接 iPhone 后读取使用记录</small>':
+       waiting?'<small>等待同步更多使用记录</small>':
+       candidate?'<small>发现一份同步记录</small><span class="flex"></span>'+btn('bind','确认使用','tint'):
+       '<small>还没有使用记录</small><span class="flex"></span>'+btn('manual','选择记录','tint');
+   }
+ }
  renderStage();
  if(smart)suggestionPanel();else appList();
 }
@@ -326,46 +334,48 @@ function detail(id){
   }
   modal('图标详情',body);
 }
-async function updateStats(manual){
-  const r=await rpc('focus',{manual,tag:pref.tag||'',folder:pref.folder||''});
+function otherTags(){
+ return Object.entries(prefs.byDevice).filter(([id])=>id!==snap.device).map(([,p])=>p.tag).filter(Boolean);
+}
+async function updateStats(action='sync'){
+  const source=action==='bind'?candidate:pref;
+  const r=await rpc('focus',{manual:action==='manual',tag:source.tag||'',folder:source.folder||'',exclude:otherTags()});
   if(r.cancelled)return false;
+  if(r.candidate){candidate=r.candidate;return false;}
+  if(!r.tag||otherTags().includes(r.tag)||(pref.tag&&pref.tag!==r.tag))throw Error('记录与当前 iPhone 不符。');
   const entries=new Map(),now=Date.now(),known=new Set(knownIds(snap.items));
   for(const b64 of r.files)Focus.parse(Uint8Array.from(atob(b64),s=>s.charCodeAt(0)),known,entries,now);
-  const usage=Focus.summarize(entries,now);
-  if(pref.usage&&usage.last<pref.usage.last)throw Error('所选的记录比本机缓存更早，已保留原统计。');
-  const differs=JSON.stringify(usage.stats)!==JSON.stringify(pref.usage?.stats)||usage.last!==pref.usage?.last;
-  if(!manual&&!differs){focusHint='';return true;}
-  pref.tag=r.tag;pref.folder=r.folder;pref.hint=r.folder?.slice(0,4);pref.usage=usage;focusHint='';
-  persist();return true;
-}
-function statsHelp(){
-  modal('更新使用频率','<p>USB 读取桌面。使用频率来自这台 Mac 已同步的 iPhone 前台记录，和桌面分开更新。</p>'+
-    (pref.usage?'<div class="box">当前统计 '+dates(pref.usage)+' · '+pref.usage.dates.length+' 天<br><span class="sub">最后一条记录 '+esc(pref.usage.last)+'，不完整日不计入统计。</span></div>':'')+
-    (focusHint?'<div class="warn">'+esc(focusHint)+'</div>':'')+
-    '<h3>手动选择记录文件夹</h3><p>在文件选择窗口选取这台 iPhone 的单个设备文件夹。'+(pref.hint?'文件夹名以 <b>'+esc(pref.hint)+'</b> 开头。':'请确认来源正确。')+'若受限，可在访达中前往下面的目录，将对应文件夹复制到临时位置，保留原名，导入后删除副本。</p><code>~/Library/Biome/streams/restricted/App.InFocus/remote/</code><p>只保存按日汇总，不会自动写入手机。更新后点「梨一下！」查看预览。</p><div class="end">'+btn('reveal',svg('folder')+' 在访达中显示','plain')+btn('sync','自动读取','',pref.tag?'':'disabled')+btn('manual','手动选择','primary')+'</div>');
+  let usage;
+  try{usage=Focus.summarize(entries,now);}catch(e){
+    waiting=entries.size>0;
+    if(waiting&&!pref.usage&&!pref.tag&&action!=='sync'){
+      pref.tag=r.tag;pref.folder=r.folder;candidate=null;persist();
+    }
+    throw e;
+  }
+  if(pref.usage&&usage.last<pref.usage.last)throw Error('已保留较新的使用记录。');
+  candidate=null;waiting=false;
+  if(pref.tag!==r.tag||pref.folder!==r.folder||JSON.stringify(usage)!==JSON.stringify(pref.usage)){
+    pref.tag=r.tag;pref.folder=r.folder;pref.usage=usage;delete pref.hint;
+    persist();
+  }
+  return true;
 }
 async function readDevice(auto=false){
   reading=true;render();
   try{
     const data=await rpc('read');
     online=true;readHint='';configure(data);
-    if(pref.tag){
-      try{await updateStats(false);}catch(e){focusHint=e.message;}
+    try{
+      await updateStats();
+      if(!auto)toast('已更新桌面');
+    }catch(e){
+      if(!auto)toast(pref.usage?'桌面已更新，使用频率沿用上次记录。':e.message);
     }
-    if(!auto)toast('已读取最新桌面'+(focusHint?'，使用统计沿用本机缓存':''));
   }catch(e){
     online=false;readHint=e.message;
-    if(!auto)problem(e);else if(snap)focusHint='离线时使用上次汇总。';
+    if(!auto)problem(e);
   }finally{reading=false;render();}
-}
-function usageWindow(){
- if(!pref.usage){statsHelp();return;}
- const u=pref.usage,ids=appIds(layout()),buckets=[0,0,0,0],total=P.summary(layout(),snap.items,scores).total;
- ids.forEach(i=>buckets[grade(i)]++);
- modal('App 使用情况','<div class="box"><h3>'+(demo?'模拟使用记录':'已读取这台 iPhone 的使用记录')+'</h3><p>'+dates(u)+' · '+u.dates.length+' 天 · '+fmt(total)+' 次前台记录</p><div class="sub">最近记录 '+esc(u.last)+(focusHint?' · 来自本机缓存':'')+'</div></div>'+
- '<div class="card"><h3>桌面上的 '+ids.length+' 个 App</h3><div class="meter">'+buckets.map((n,i)=>n?'<span class="'+tiers[i]+'" style="flex:'+n+'"></span>':'').join('')+'</div>'+
- tags.map((name,i)=>'<div class="usageLine '+tiers[i]+'"><i></i>'+name+' <span class="flex">'+['超过一半天数有记录','超过一半的周有记录','统计期内有少量记录','未观察到前台记录'][i]+'</span><b>'+buckets[i]+'</b></div>').join('')+
- '</div><p>前台次数包括切回 App，不等于点击图标的次数。去掉首尾不完整日，按北京时间统计最多 30 天。网页和小组件不计入。</p><div class="end">'+(demo?'':btn('stats','更新统计'))+btn('close','完成','primary')+'</div>');
 }
 function review(confirm=false){
  const f=diff(),l=layout();
@@ -382,7 +392,7 @@ function review(confirm=false){
 }
 function setPanel(name){
  if(name==='suggest'){
-  if(!pref.usage?.dates?.length){statsHelp();return;}
+  if(!pref.usage?.dates?.length)return;
   resetOptions();trial=suggest();mode='draft';$('query').value='';
  }else if(trial){
   trial=null;mode=P.folders(draft)?'current':'draft';resetOptions();
@@ -403,7 +413,7 @@ function sorting(){
 }
 function quick(){
  const tools=Object.entries({freq:'频率标记',numbers:'前台次数',actions:'常显移动按钮',swap:'拖动交换位置'});
- modal('更多操作','<div class="quick">'+(demo?'':btn('read',svg('refresh')+'从 iPhone 读取')+btn('stats',svg('chart')+'更新使用统计'))+
+ modal('更多操作','<div class="quick">'+(demo?'':btn('read',svg('refresh')+'从 iPhone 读取')+(!trial&&online&&(pref.usage||waiting||candidate)?btn('manual',svg('chart')+'重新选择使用记录'):''))+
  btn('pins',svg('pin')+'固定项目　'+pref.pin.length)+btn('tray',svg('grid')+'暂存区　'+tray.size)+
  (!trial&&P.folders(draft)?btn('unfold',svg('folder')+'展开所有文件夹'):'')+
  (editable()&&pref.usage?btn('rank',svg('sort')+'仅按频率重排首页'):'')+
@@ -420,19 +430,18 @@ async function run(el){
  if(op==='read'){if(demo){location.reload();return;}close();await during('正在读取 iPhone…',()=>readDevice());return;}
  if(!snap){toast('请先连接并读取 iPhone。');return;}
  if(Object.hasOwn(view,op)){view[op]=!view[op];prefs.display=view;persist();render();quick();return;}
- if(['toggle','pin','move','rank','unfold','library','pins','dismiss','pinClear','confirm','reveal'].includes(op))close();
+ if(['toggle','pin','move','rank','unfold','library','pins','dismiss','pinClear','confirm'].includes(op))close();
  switch(op){
   case 'apps':case 'suggest':close();setPanel(op);break;
   case 'sortMenu':sorting();break;
   case 'sortBy':sort=el.dataset.key;close();appList(true);break;
 
   case 'quick':quick();break;
-  case 'usage':usageWindow();break;
-  case 'stats':statsHelp();break;
-  case 'manual':case 'sync':await during('正在统计这台 iPhone 的使用情况…',async()=>{
-    try{if(await updateStats(op==='manual')){setPanel('apps');resetOptions();toast('统计已更新，点「梨一下！」预览整理效果。');}}catch(e){focusHint=e.message;statsHelp();}
-  });break;
-  case 'reveal':await rpc('reveal',{tag:pref.tag||'',folder:pref.folder||''});break;
+  case 'manual':case 'bind':
+   if(!online||trial||(op==='bind'&&!candidate))return;
+   await during('正在读取使用记录…',async()=>{
+     try{await updateStats(op);}catch(e){candidate=null;toast(e.message);}
+   });break;
   case 'compare':if(P.folders(draft)){runOp('unfold');return;}mode=mode==='current'?'draft':'current';render();break;
   case 'unfold':commit({draft:P.recommend({items:snap.items,layout:draft},{pin:[],omit:[]})});break;
   case 'undo':replay(history,future);break;
@@ -544,7 +553,7 @@ window.exercise=()=>{
   setPanel('apps');
   if(trial||!P.same(original,draft))throw Error('预览改变了原草稿');
  }
- usageWindow();close();
+
  future=[];render();$('toast').className='';
 };
 async function start(){
@@ -556,6 +565,10 @@ async function start(){
   }
   prefs=await rpc('prefs');for(const k in view)if(typeof prefs.display?.[k]==='boolean')view[k]=prefs.display[k];
   configure(await rpc('load'));await during('正在读取 iPhone…',()=>readDevice(true));
+  window.addEventListener('iphone-connected',()=>{
+    if(busy||reading||trial||changed()||history.length||future.length||tray.size||dragged||$('modal').open)return;
+    during('正在读取 iPhone…',()=>readDevice(true));
+  });
  }catch(e){problem(e);}
  finally{render();setTimeout(()=>window.smokeReady=true,300);}
 }

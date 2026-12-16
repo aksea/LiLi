@@ -111,13 +111,7 @@ const Plan = (() => {
     return check(copy,items);
   }
   const home=(l,items)=>[...new Set(all(l).filter(id=>items[id].kind==='app').map(id=>items[id].bundle))];
-  function summary(l,items,scores){
-    const ids=home(l,items);
-    const total=Object.keys(scores).reduce((sum,id)=>sum+(items[id].bundle===id?scores[id].count:0),0);
-    const count=ids.reduce((sum,id)=>sum+(scores[id]?.count||0),0);
-    return {apps:ids.length,pages:l.pages.length,folders:folders(l),count,total,cover:total?(100*count/total).toFixed(1):'—'};
-  }
   const location=(l,id)=>l.library.includes(id)?'资源库':flatten(l.dock).includes(id)?'Dock':'第 '+(1+l.pages.findIndex(p=>flatten(p).includes(id)))+' 页';
-  return {policy,canFilter,all,flatten,folders,stats,positions,same,check,recommend,move,summary,location,home,clone};
+  return {policy,canFilter,all,flatten,folders,stats,positions,same,check,recommend,move,location,home,clone};
 })();
 if(typeof module!=='undefined')module.exports=Plan;

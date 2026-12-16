@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import AppKit
 import CryptoKit
+import IOKit
 import WebKit
 
 private typealias JSON = [String: Any]
@@ -19,7 +20,7 @@ private let dataDir: URL = {
 private let remote = FileManager.default.homeDirectoryForCurrentUser
     .appendingPathComponent("Library/Biome/streams/restricted/App.InFocus/remote", isDirectory: true)
 private let engineActions: Set<String> = ["load", "read", "apply"]
-private let focusHint = "无法读取使用记录。请用“手动选择”打开这台 iPhone 的记录文件夹，或在访达中复制该文件夹后选择同名副本。"
+private let focusHint = "暂时无法读取，请重新选择使用记录。"
 
 private struct Problem: Error {
     let message: String
@@ -75,13 +76,26 @@ private func knownFolder(_ request: JSON) -> URL? {
 private func focusFiles(_ request: JSON, chosen: URL?) throws -> JSON {
     let tag = request["tag"] as? String ?? ""
     let fm = FileManager.default
+    let excluded = Set(request["exclude"] as? [String] ?? [])
     let folder: URL
     var scopedURL: URL?
     defer { scopedURL?.stopAccessingSecurityScopedResource() }
     if let chosen {
         folder = chosen
     } else {
-        guard !tag.isEmpty else { throw Problem("请先手动选择这台 iPhone 的使用记录文件夹。") }
+        // Biome UUIDs and USB IDs are unrelated. Offer a single unclaimed source
+        // for confirmation, but never read its events or bind it without a choice.
+        if tag.isEmpty {
+            let candidates = try fm.contentsOfDirectory(at: remote, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey]).filter {
+                guard let key = folderTag($0), !excluded.contains(key),
+                      let info = try? $0.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]) else { return false }
+                return info.isDirectory == true && info.isSymbolicLink != true
+            }
+            guard candidates.count == 1, let path = candidates.first, let key = folderTag(path) else {
+                throw Problem("请选择这台 iPhone 的使用记录。")
+            }
+            return ["candidate": ["tag": key, "folder": path.lastPathComponent]]
+        }
         var saved: URL?
         if let id = request["folder"] as? String, UUID(uuidString: id) != nil {
             let location = dataDir.appendingPathComponent(id + ".bookmark")
@@ -103,9 +117,9 @@ private func focusFiles(_ request: JSON, chosen: URL?) throws -> JSON {
         }
     }
     guard let actual = folderTag(folder) else {
-        throw Problem("请选择名称为设备 UUID 的单个文件夹，保留原文件夹名。")
+        throw Problem("请选择这台 iPhone 的记录文件夹。")
     }
-    guard tag.isEmpty || actual == tag else { throw Problem("所选记录与已绑定的设备不符，已停止读取。") }
+    guard !excluded.contains(actual), tag.isEmpty || actual == tag else { throw Problem("记录与当前 iPhone 不符。") }
     let info = try folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
     guard info.isDirectory == true, info.isSymbolicLink != true else { throw Problem("请选择实际的设备文件夹。") }
     var files: [String] = []
@@ -186,6 +200,47 @@ private func runEngine(_ request: JSON, action: String) throws -> JSON {
     private var smokeStarted = false
     private var activity: NSObjectProtocol?
 
+    private var usbPort: IONotificationPortRef?
+    private var arrivals: io_iterator_t = 0
+    private var pendingRead: DispatchWorkItem?
+
+    private func watchConnections() {
+        guard let port = IONotificationPortCreate(kIOMainPortDefault) else { return }
+        usbPort = port
+        IONotificationPortSetDispatchQueue(port, .main)
+        let match: [String: Any] = [kIOProviderClassKey: "IOUSBHostDevice",
+            kIOPropertyMatchKey: ["idVendor": 0x05ac, "USB Product Name": "iPhone"] as [String: Any]]
+        let result = IOServiceAddMatchingNotification(port, kIOFirstMatchNotification, match as CFDictionary, { context, iterator in
+            guard let context else { return }
+            let app = Unmanaged<LiLiApp>.fromOpaque(context).takeUnretainedValue()
+            app.drainConnections(iterator, notify: true)
+        }, Unmanaged.passUnretained(self).toOpaque(), &arrivals)
+        if result == KERN_SUCCESS { drainConnections(arrivals, notify: false) }
+    }
+
+    private func drainConnections(_ iterator: io_iterator_t, notify: Bool) {
+        var found = false
+        while true {
+            let device = IOIteratorNext(iterator)
+            if device == 0 { break }
+            IOObjectRelease(device)
+            found = true
+        }
+        guard notify && found else { return }
+        pendingRead?.cancel()
+        let read = DispatchWorkItem { [weak self] in
+            self?.web.evaluateJavaScript("window.dispatchEvent(new Event('iphone-connected'))")
+        }
+        pendingRead = read
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: read)
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        pendingRead?.cancel()
+        if arrivals != 0 { IOObjectRelease(arrivals) }
+        if let usbPort { IONotificationPortDestroy(usbPort) }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--smoke") {
@@ -232,7 +287,7 @@ private func runEngine(_ request: JSON, action: String) throws -> JSON {
         window.contentView = web
         window.makeFirstResponder(web)
         window.makeKeyAndOrderFront(nil)
-        if smokePath == nil { NSApp.activate(ignoringOtherApps: true) }
+        if smokePath == nil { watchConnections(); NSApp.activate(ignoringOtherApps: true) }
         guard FileManager.default.fileExists(atPath: indexFile.path) else { fail("缺少本地界面文件") }
         let block = #"[{"trigger":{"url-filter":".*"},"action":{"type":"block"}},{"trigger":{"url-filter":"^file:"},"action":{"type":"ignore-previous-rules"}},{"trigger":{"url-filter":"^data:"},"action":{"type":"ignore-previous-rules"}},{"trigger":{"url-filter":"^blob:"},"action":{"type":"ignore-previous-rules"}}]"#
         WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "PickOffline", encodedContentRuleList: block) { rule, _ in
@@ -294,14 +349,13 @@ private func runEngine(_ request: JSON, action: String) throws -> JSON {
 
     private func pickFolder(_ request: JSON) -> URL? {
         let panel = NSOpenPanel()
-        panel.message = "请选择这台 iPhone 对应的设备 UUID 文件夹，或其保留原名的副本。"
-        panel.prompt = "读取使用记录"
+        panel.message = "选择这台 iPhone 的使用记录文件夹。"
+        panel.prompt = "读取"
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.canCreateDirectories = false
         panel.allowsMultipleSelection = false
         panel.directoryURL = knownFolder(request) ?? remote
-        if knownFolder(request) != nil { panel.message = "选择当前 iPhone 的记录文件夹。\(appName) 会尝试记住此文件夹的只读访问，方便下次刷新。" }
         return panel.runModal() == .OK ? panel.url : nil
     }
 
@@ -320,7 +374,7 @@ private func runEngine(_ request: JSON, action: String) throws -> JSON {
         func reply(_ obj: JSON) { replyHandler(obj, nil) }
         guard message.webView === web, message.frameInfo.isMainFrame, isIndex(message.frameInfo.request.url),
               isIndex(web.url), let req = message.body as? JSON, let action = req["action"] as? String,
-              engineActions.contains(action) || ["prefs", "save", "show", "focus", "reveal"].contains(action) else {
+              engineActions.contains(action) || ["prefs", "save", "show", "focus"].contains(action) else {
             reply(["error": "不支持的请求"]); return
         }
         let readTest = CommandLine.arguments.contains("--connected") &&
@@ -362,7 +416,7 @@ private func runEngine(_ request: JSON, action: String) throws -> JSON {
                 case "load","read","apply": result = try runEngine(req, action: action)
                 case "prefs","save": result = try preferences(req, save: action == "save")
                 case "focus": result = try focusFiles(req, chosen: selected)
-                case "show","reveal": result = [:]
+                case "show": result = [:]
                 default: result = ["error": "不支持的操作"]
                 }
             } catch let error as Problem { result = ["error": error.message] }
@@ -374,13 +428,6 @@ private func runEngine(_ request: JSON, action: String) throws -> JSON {
                     if self.writes == 0, let activity = self.activity {
                         ProcessInfo.processInfo.endActivity(activity)
                         self.activity = nil
-                    }
-                }
-                if action == "reveal" {
-                    if let known = knownFolder(req) {
-                        NSWorkspace.shared.activateFileViewerSelecting([known])
-                    } else if !NSWorkspace.shared.open(remote) {
-                        reply(["error": "请在访达中手动前往使用记录文件夹。"]); return
                     }
                 }
                 if action == "show" && result["error"] == nil && !NSWorkspace.shared.open(dataDir) {
