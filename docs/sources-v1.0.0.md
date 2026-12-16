@@ -1,4 +1,4 @@
-# APPseat v1.0.0 依赖源码
+# 梨梨 LiLi! v1.0.0 依赖源码
 
 [v1.0.0 源码与构建脚本](https://github.com/aksea/LiLi/tree/v1.0.0) · [构建步骤](https://github.com/aksea/LiLi/blob/v1.0.0/docs/build.md) · [第三方许可](https://github.com/aksea/LiLi/blob/v1.0.0/licenses.txt)
 

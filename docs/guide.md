@@ -1,6 +1,6 @@
 # 梨梨 LiLi! 使用指南
 
-梨梨由 APPseat 更名而来。[下载 APPseat v1.0.0](https://github.com/aksea/LiLi/releases/download/v1.0.0/APPseat-v1.0.0-macOS-arm64.zip)，解压后将 `APPseat.app` 拖入「应用程序」。
+[下载梨梨 v1.0.0](https://github.com/aksea/LiLi/releases/download/v1.0.0/LiLi-v1.0.0-macOS-arm64.zip)，解压后将「梨梨」（`LiLi!.app`）拖入「应用程序」。
 
 v1.0.0 未经 Apple 公证，首次打开如遇拦截，请参阅 [Apple 的说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)。
 
