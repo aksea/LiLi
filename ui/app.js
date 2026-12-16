@@ -14,7 +14,6 @@ const icons={
   help:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 5 2l-2 2v1M12 17v.1',
   send:'M6 9V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-4M2 12h12m-4-4 4 4-4 4M11 19h2',
   undo:'M9 5 3 11l6 6M3 11h11q6 0 6 7',redo:'M15 5l6 6-6 6M21 11H10q-6 0-6 7',
-  spark:'m10 3 2.5 7L19 12l-6.5 2.5L10 21l-2.5-6.5L1 12l6.5-2L10 3ZM19 2v5m-2.5-2.5h5',
   search:'M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0m-2 6 6 6',plus:'M12 5v14M5 12h14',minus:'M5 12h14',
   pin:'m14 3 7 7-3 1-4 4v4l-9-9h4l4-4 1-3ZM3 21l6.5-6.5',close:'M5 5l14 14M5 19 19 5',
   next:'m9 5 7 7-7 7',prev:'m15 5-7 7 7 7',web:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2Q3 12 12 22Q21 12 12 2',
@@ -225,7 +224,7 @@ function updatePlan(){
  const note=before?'正在查看整理前的桌面':same?'桌面已符合当前规则':demo?'演示模式，只更新模拟桌面':offline?'重新连接 iPhone 后即可应用':'点下即写入 iPhone，写入后无法撤销';
  $('sideFoot').innerHTML=(!same&&!before?btn('review',(summary||'查看变更')+svg('next',13),'text spice changes'):'')+
   '<small>'+note+'</small>'+
-  (before?btn('after','查看整理后','primary'):btn('pear','梨一下！','primary','id="pear" '+(same||offline?'disabled':'')));
+  (before?btn('after','查看整理后','primary'):btn('pear','应用到 iPhone','primary','id="pear" '+(same||offline?'disabled':'')));
  if(!before&&!same&&!offline&&!demo)$('pear').dataset.plan=JSON.stringify({action:'apply',base:snap.base,layout:trial});
 }
 function suggestionPanel(){
@@ -257,10 +256,10 @@ function render(){
  scores=P.stats(snap.items,pref.usage);
  const smart=!!trial;
  $('sideFoot').classList.toggle('planFoot',smart);
- $('smart').innerHTML=smart?svg('chart',17)+'使用频率':svg('spark',17)+'智能整理';
- $('smart').dataset.do=smart?'apps':'suggest';
+ $('smart').hidden=smart;
+ $('backToUsage').hidden=!smart;
  $('search').hidden=smart;
- $('sideHead').innerHTML=smart?'<h2>智能整理</h2><span class="flex"></span>'+btn('apps',svg('close',16),'round close','aria-label="关闭智能整理"'):
+ $('sideHead').innerHTML=smart?'<h2>梨一下！</h2><span class="flex"></span>'+btn('apps',svg('close',16),'round close','aria-label="关闭整理预览"'):
  '<h2>使用频率</h2><span class="flex"></span>'+btn('usage',(pref.usage?dates(pref.usage):'导入统计')+svg('down',13),'text','title="查看和更新统计"');
  if(!smart)$('sideFoot').innerHTML=btn('usage',(pref.usage?(demo?'模拟记录':stale()?'更新统计':focusHint?'本机缓存':'最近记录')+' · '+esc(pref.usage.last.slice(5)):'导入使用记录'),'text');
  renderStage();
@@ -344,7 +343,7 @@ function statsHelp(){
   modal('更新使用频率','<p>USB 读取桌面。使用频率来自这台 Mac 已同步的 iPhone 前台记录，和桌面分开更新。</p>'+
     (pref.usage?'<div class="box">当前统计 '+dates(pref.usage)+' · '+pref.usage.dates.length+' 天<br><span class="sub">最后一条记录 '+esc(pref.usage.last)+'，不完整日不计入统计。</span></div>':'')+
     (focusHint?'<div class="warn">'+esc(focusHint)+'</div>':'')+
-    '<h3>手动选择记录文件夹</h3><p>在文件选择窗口选取这台 iPhone 的单个设备文件夹。'+(pref.hint?'文件夹名以 <b>'+esc(pref.hint)+'</b> 开头。':'请确认来源正确。')+'若受限，可在访达中前往下面的目录，将对应文件夹复制到临时位置，保留原名，导入后删除副本。</p><code>~/Library/Biome/streams/restricted/App.InFocus/remote/</code><p>只保存按日汇总，不会自动写入手机。更新后可按新统计预览智能整理。</p><div class="end">'+btn('reveal',svg('folder')+' 在访达中显示','plain')+btn('sync','自动读取','',pref.tag?'':'disabled')+btn('manual','手动选择','primary')+'</div>');
+    '<h3>手动选择记录文件夹</h3><p>在文件选择窗口选取这台 iPhone 的单个设备文件夹。'+(pref.hint?'文件夹名以 <b>'+esc(pref.hint)+'</b> 开头。':'请确认来源正确。')+'若受限，可在访达中前往下面的目录，将对应文件夹复制到临时位置，保留原名，导入后删除副本。</p><code>~/Library/Biome/streams/restricted/App.InFocus/remote/</code><p>只保存按日汇总，不会自动写入手机。更新后点「梨一下！」查看预览。</p><div class="end">'+btn('reveal',svg('folder')+' 在访达中显示','plain')+btn('sync','自动读取','',pref.tag?'':'disabled')+btn('manual','手动选择','primary')+'</div>');
 }
 async function readDevice(auto=false){
   reading=true;render();
@@ -417,7 +416,7 @@ async function run(el){
  const {do:op,id,to,pos}=el.dataset;
  if(op==='close'){close();return;}
  if(op==='help'){
-  modal('使用梨梨 LiLi!','<h3>读取和排列</h3><p>用 USB 连接并解锁 iPhone。启动时读取当前布局。拖到图标上可交换位置，关闭「交换」后可插入排序。点图标查看详细记录，⌘Z 撤销编辑。</p><h3>按频率整理</h3><p>打开「智能整理」即可预览。调整选项，切换「整理前」和「整理后」对照，确认后点「梨一下！」。其他页面按活跃天数筛选。图钉可让低频 App 留在桌面，手动移出的 App 不会自动补回。</p><h3>暂存和资源库</h3><p>打开「使用频率」里的资源库，或点击图标查看详情，即可移出桌面。小组件和网页入口需留在桌面。</p><h3>写入手机</h3><p>「梨一下！」直接应用预览。手动微调后，点「应用到 iPhone」并确认。确认前请核对变更，写入后不能用撤销键还原。iOS 可能改变手动留白、隐藏页和专注模式关联。</p><div class="end">'+btn('close','完成','primary')+'</div>');return;
+  modal('使用梨梨 LiLi!','<h3>读取和排列</h3><p>用 USB 连接并解锁 iPhone。启动时读取当前布局。拖到图标上可交换位置，关闭「交换」后可插入排序。点图标查看详细记录，⌘Z 撤销编辑。</p><h3>按频率整理</h3><p>点「梨一下！」即可预览。调整选项，切换「整理前」和「整理后」对照，确认后点「应用到 iPhone」。其他页面按活跃天数筛选。图钉可让低频 App 留在桌面，手动移出的 App 不会自动补回。</p><h3>暂存和资源库</h3><p>打开「使用频率」里的资源库，或点击图标查看详情，即可移出桌面。小组件和网页入口需留在桌面。</p><h3>写入手机</h3><p>只有点「应用到 iPhone」才会写入手机。请先核对变更，写入后不能用撤销键还原。iOS 可能改变手动留白、隐藏页和专注模式关联。</p><div class="end">'+btn('close','完成','primary')+'</div>');return;
  }
  if(op==='read'){if(demo){location.reload();return;}close();await during('正在读取 iPhone…',()=>readDevice());return;}
  if(!snap){toast('请先连接并读取 iPhone。');return;}
@@ -432,7 +431,7 @@ async function run(el){
   case 'usage':usageWindow();break;
   case 'stats':statsHelp();break;
   case 'manual':case 'sync':await during('正在统计这台 iPhone 的使用情况…',async()=>{
-    try{if(await updateStats(op==='manual')){setPanel('apps');resetOptions();toast('统计已更新，点击智能整理可重新排列。');}}catch(e){focusHint=e.message;statsHelp();}
+    try{if(await updateStats(op==='manual')){setPanel('apps');resetOptions();toast('统计已更新，点「梨一下！」预览整理效果。');}}catch(e){focusHint=e.message;statsHelp();}
   });break;
   case 'reveal':await rpc('reveal',{tag:pref.tag||'',folder:pref.folder||''});break;
   case 'compare':if(P.folders(draft)){runOp('unfold');return;}mode=mode==='current'?'draft':'current';render();break;
@@ -550,7 +549,7 @@ window.exercise=()=>{
  future=[];render();$('toast').className='';
 };
 async function start(){
- document.querySelectorAll('[data-icon]').forEach(b=>b.insertAdjacentHTML('afterbegin',svg(b.dataset.icon,b.dataset.icon==='more'?25:b.dataset.icon==='spark'?17:20)));
+ document.querySelectorAll('[data-icon]').forEach(b=>b.insertAdjacentHTML('afterbegin',svg(b.dataset.icon,b.dataset.icon==='more'?25:b.dataset.icon==='chart'?17:20)));
  $('searchIcon').innerHTML=svg('search',15);
  try{
   if(demo){
