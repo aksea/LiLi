@@ -14,6 +14,14 @@ open build/APPseat.app
 
 首次构建后，只改界面可运行 `./build.sh --ui`。测试使用模拟数据。
 
+## 打包
+
+`./package.sh --local` 生成本机测试包，文件名带 `-local`。
+
+正式打包需要 Xcode、Developer ID Application 证书和 [Apple 公证凭据](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)。设置 `DEVELOPER_ID` 为完整签名身份、`NOTARY_PROFILE` 为钥匙串中的公证配置名，运行 `./package.sh --notarize`。
+
+脚本会签名、测试、提交 Apple 公证，并在解压后验证公证票据和 Gatekeeper。通过后在 `build/` 生成 ZIP，发布到 GitHub 需单独操作。
+
 ## 项目结构
 
 - [mac](../mac) · AppKit 窗口、WebKit 通信和应用图标
@@ -26,4 +34,4 @@ Copyright © 2026 aksea and APPseat contributors. [GPL-3.0-or-later](../LICENSE)
 
 [lib/homescreen](../lib/homescreen) 选自 [homescreen-mcp](https://github.com/kats1123/homescreen-mcp/tree/1bf46f6304a3b7b04a07a86c63ce86b647b04e2f)，保留其 [MIT 许可](../lib/homescreen/LICENSE)。USB 通信使用 [pymobiledevice3](https://pypi.org/project/pymobiledevice3/11.77.5/)（GPL-3.0-or-later）。
 
-[依赖版本](../requirements.txt) · [第三方许可](../licenses.txt) · [v2.0.0 依赖源码](sources-v2.0.0.md)
+[依赖版本](../requirements.txt) · [第三方许可](../licenses.txt) · [v1.0.0 依赖源码](sources-v1.0.0.md)

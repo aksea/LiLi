@@ -1,8 +1,8 @@
 # 使用指南
 
-[下载 APPseat](https://github.com/aksea/APPseat/releases/download/v2.0.0/APPseat-v2.0.0-macOS-arm64.zip)，解压后将 `APPseat.app` 拖入「应用程序」。
+[下载 APPseat](https://github.com/aksea/APPseat/releases)，解压后将 `APPseat.app` 拖入「应用程序」。
 
-需要运行 macOS 13 或更高版本的 Apple 芯片 Mac，支持 4 × 6 的 iPhone 主屏幕。预发布版未经 Apple 公证，首次打开遇到拦截可参阅 [Apple 的说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)。
+需要运行 macOS 13 或更高版本的 Apple 芯片 Mac，支持 4 × 6 的 iPhone 主屏幕。
 
 ## 整理桌面
 
@@ -15,6 +15,7 @@
 
 - 首页优先放前台次数最多的 App，尽量保留同页相对顺序。要按次数从高到低排列，点「仅重排首页现有 App」。
 - 其他页保留至少活跃 10 天的 App 和手动固定项。手动移入资源库的 App 不会自动补回。
+- 记录天数不足时，仍会优化首页，暂不按天数移出 App。记录补足后，下次整理自动恢复筛选。也可以手动调低天数。
 - 整理会展开文件夹，保留 Dock 和网页入口。小组件留在原页，可手动移动。移入资源库的 App 仍然安装在手机上。
 
 ## 使用统计

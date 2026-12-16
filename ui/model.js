@@ -5,6 +5,7 @@ const Plan = (() => {
     return {days:Math.max(1,Math.min(p.days ?? 10,30)),include:p.include ?? true,keep:p.keep ?? true};
   }
   const clone = a => JSON.parse(JSON.stringify(a));
+  const canFilter = (usage,days) => (usage?.dates?.length ?? 0) >= days;
   const flatten = page => page.flatMap(t => typeof t === 'string' ? [t] : t.items);
   const all = l => [l.dock,...l.pages].flatMap(flatten);
   const folders = l => [l.dock,...l.pages].flat().filter(t=>typeof t!=='string').length;
@@ -46,6 +47,7 @@ const Plan = (() => {
   function recommend(snap, pref){
     const {layout:l,items}=snap, scores=stats(items,pref.usage);
     const {days,include}=policy(pref);
+    const filterByDays=canFilter(pref.usage,days);
     const pin=new Set(pref.pin), omit=new Set(pref.omit);
     const dock=flatten(l.dock), on=all(l);
     if(dock.length>4)throw Error('Dock 含有文件夹，请先在 iPhone 上将其展开。');
@@ -57,9 +59,8 @@ const Plan = (() => {
     const candidates=[...on,...l.library].filter(id=>{
       if(dock.includes(id)||items[id].kind!=='app')return false;
       if(items[id].bundle!==id||pin.has(id)||first.has(id))return true;
-      if(omit.has(id))return false;
-      if(!pref.usage?.dates?.length)return on.includes(id);
-      return (on.includes(id)||include)&&scores[id].days>=days;
+      if(!filterByDays)return on.includes(id);
+      return !omit.has(id)&&(on.includes(id)||include)&&scores[id].days>=days;
     });
     const sorted=candidates.slice().sort((a,b)=>Number(first.has(b))-Number(first.has(a))||byCount(a,b));
     // Keep widgets on their original pages. Fill available cells with the most used
@@ -117,6 +118,6 @@ const Plan = (() => {
     return {apps:ids.length,pages:l.pages.length,folders:folders(l),count,total,cover:total?(100*count/total).toFixed(1):'—'};
   }
   const location=(l,id)=>l.library.includes(id)?'资源库':flatten(l.dock).includes(id)?'Dock':'第 '+(1+l.pages.findIndex(p=>flatten(p).includes(id)))+' 页';
-  return {policy,all,flatten,folders,stats,positions,same,check,recommend,move,summary,location,home,clone};
+  return {policy,canFilter,all,flatten,folders,stats,positions,same,check,recommend,move,summary,location,home,clone};
 })();
 if(typeof module!=='undefined')module.exports=Plan;

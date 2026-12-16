@@ -226,6 +226,14 @@ function suggest(){
  if(!options.keep)next=rank(next,next.pages.map((_,i)=>i));
  return P.check(next,snap.items);
 }
+function updateThreshold(){
+ const slider=$('days'),days=Number(slider.value);
+ $('daysText').textContent=days;
+ slider.style.setProperty('--fill',100*(days-1)/(slider.max-1)+'%');
+ const hint=$('daysHint');
+ hint.hidden=!pref.usage||P.canFilter(pref.usage,days);
+ hint.textContent=hint.hidden?'':'当前有 '+pref.usage.dates.length+' 天记录，暂不按天数移出 App。';
+}
 function suggestionPanel(){
  const before=$('side').scrollTop,max=Math.max(P.policy().days,options.days,pref.usage?.dates.length||30);
  const current=P.flatten(draft.pages[0]),n=current.filter(i=>scores[i]).length;
@@ -241,8 +249,10 @@ function suggestionPanel(){
  '<div class="card '+(trial?'lit':'')+'"><h3>按使用频率整理所有页面</h3><p>首页优先放高频 App，其他页按活跃天数筛选。保留 Dock、小组件和网页入口。</p>'+
  '<label class="option togglePlan"><input type="checkbox" id="preview" '+(trial?'checked':'')+'><span>在桌面上预览方案<small>确认应用之前，手机布局保持原样。</small></span></label>'+
  check('keep','尽量保留现有位置','同一页内保留图标的相对顺序')+check('include','从资源库补入常用 App','手动移出的 App 会留在资源库',!pref.usage)+
- '<div class="threshold"><label for="days">其他页至少活跃 <b id="daysText">'+options.days+'</b> 天</label><input type="range" min="1" max="'+max+'" id="days" value="'+options.days+'" '+(pref.usage?'':'disabled')+' style="--fill:'+100*(options.days-1)/(max-1)+'%"></div>'+
+ '<div class="threshold"><label for="days">其他页至少活跃 <b id="daysText"></b> 天</label><input type="range" min="1" max="'+max+'" id="days" value="'+options.days+'" aria-describedby="daysHint" '+(pref.usage?'':'disabled')+'>'+
+ '<small id="daysHint" aria-live="polite" hidden></small></div>'+
  (trial?'':btn('trial','预览整理效果','wide outline'))+'</div></div>';
+ updateThreshold();
  $('side').scrollTop=before;
 }
 function render(){
@@ -483,7 +493,7 @@ document.addEventListener('keydown',e=>{
  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='f'){e.preventDefault();setPanel('apps');$('query').focus();}
 });
 $('query').oninput=()=>{if(!snap)return;if(query()){panel='apps';tab='all';}render();};
-$('side').oninput=e=>{if(e.target.id==='days'){$('daysText').textContent=e.target.value;e.target.style.setProperty('--fill',100*(e.target.value-1)/(e.target.max-1)+'%');}};
+$('side').oninput=e=>{if(e.target.id==='days')updateThreshold();};
 $('side').onchange=e=>{
  const el=e.target;
  try{
