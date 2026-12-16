@@ -1,6 +1,6 @@
 # APPseat v2.0.0 依赖源码
 
-[当前版本源码与构建脚本](https://github.com/aksea/APPseat/tree/v2.0.0) · [构建步骤](../README.md#从源码构建) · [第三方许可](../licenses.txt)
+[当前版本源码与构建脚本](https://github.com/aksea/APPseat/tree/v2.0.0) · [构建步骤](build.md) · [第三方许可](../licenses.txt)
 
 此版本使用 [CPython 3.12.13](https://github.com/python/cpython/tree/v3.12.13)。[homescreen-mcp 的布局模块](../lib/homescreen) 随项目提供。下表列出本次构建环境中 [requirements.txt](../requirements.txt) 锁定的全部依赖，链接指向对应版本在 PyPI 上的源码包。部分工具只用于构建。
 
