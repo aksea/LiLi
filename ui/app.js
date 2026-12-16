@@ -418,7 +418,7 @@ async function run(el){
  const {do:op,id,to,pos}=el.dataset;
  if(op==='close'){close();return;}
  if(op==='help'){
-  modal('使用 APPseat','<h3>读取和排列</h3><p>用 USB 连接并解锁 iPhone。启动时读取当前布局。拖到图标上可交换位置，关闭「交换」后可插入排序。点图标查看详细记录，⌘Z 撤销编辑。</p><h3>按频率整理</h3><p>在「智能整理」中预览高频首页，选好后点「保留更改」。其他页面按活跃天数筛选。图钉可让低频 App 留在桌面，手动移出的 App 不会自动补回。</p><h3>暂存和资源库</h3><p>打开「使用频率」里的资源库，或点击图标查看详情，即可移出桌面。小组件和网页入口需留在桌面。</p><h3>写入手机</h3><p>仅「应用到 iPhone」会写入手机。确认前请核对变更，写入后不能用撤销键还原。iOS 可能改变手动留白、隐藏页和专注模式关联。</p><div class="end">'+btn('close','完成','primary')+'</div>');return;
+  modal('使用梨梨 LiLi!','<h3>读取和排列</h3><p>用 USB 连接并解锁 iPhone。启动时读取当前布局。拖到图标上可交换位置，关闭「交换」后可插入排序。点图标查看详细记录，⌘Z 撤销编辑。</p><h3>按频率整理</h3><p>在「智能整理」中预览高频首页，选好后点「保留更改」。其他页面按活跃天数筛选。图钉可让低频 App 留在桌面，手动移出的 App 不会自动补回。</p><h3>暂存和资源库</h3><p>打开「使用频率」里的资源库，或点击图标查看详情，即可移出桌面。小组件和网页入口需留在桌面。</p><h3>写入手机</h3><p>仅「应用到 iPhone」会写入手机。确认前请核对变更，写入后不能用撤销键还原。iOS 可能改变手动留白、隐藏页和专注模式关联。</p><div class="end">'+btn('close','完成','primary')+'</div>');return;
  }
  if(op==='read'){if(demo){location.reload();return;}close();await during('正在读取 iPhone…',()=>readDevice());return;}
  if(!snap){toast('请先连接并读取 iPhone。');return;}
@@ -507,7 +507,7 @@ $('side').onchange=e=>{
 function leave(){document.querySelectorAll('.over').forEach(x=>x.classList.remove('over'));}
 document.addEventListener('dragstart',e=>{
  const src=e.target.closest('[draggable=true]');if(!src||!editable()){e.preventDefault();return;}
- dragged=src.dataset.id;e.dataTransfer.setData('text/plain','APPseat');e.dataTransfer.effectAllowed='move';
+ dragged=src.dataset.id;e.dataTransfer.setData('text/plain','LiLi!');e.dataTransfer.effectAllowed='move';
 });
 const dropTarget=e=>e.target.closest('[draggable=true],[data-to]');
 document.addEventListener('dragover',e=>{

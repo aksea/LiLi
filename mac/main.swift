@@ -4,15 +4,17 @@ import CryptoKit
 import WebKit
 
 private typealias JSON = [String: Any]
-private let appName = "APPseat"
+private let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "LiLi!"
 private let resources = Bundle.main.resourceURL!
 private let indexFile = resources.appendingPathComponent("ui/index.html")
 private let dataDir: URL = {
     let support = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support", isDirectory: true)
-    let legacy = support.appendingPathComponent("拾屏", isDirectory: true)
-    return FileManager.default.fileExists(atPath: legacy.path)
-        ? legacy : support.appendingPathComponent(appName, isDirectory: true)
+    for name in ["拾屏", "APPseat"] {
+        let legacy = support.appendingPathComponent(name, isDirectory: true)
+        if FileManager.default.fileExists(atPath: legacy.path) { return legacy }
+    }
+    return support.appendingPathComponent("LiLi!", isDirectory: true)
 }()
 private let remote = FileManager.default.homeDirectoryForCurrentUser
     .appendingPathComponent("Library/Biome/streams/restricted/App.InFocus/remote", isDirectory: true)
@@ -173,10 +175,10 @@ private func runEngine(_ request: JSON, action: String) throws -> JSON {
     throw Problem("整理引擎未能完成操作，请检查本地数据与设备连接。")
 }
 
-@MainActor private final class APPseatApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKScriptMessageHandlerWithReply {
+@MainActor private final class LiLiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKScriptMessageHandlerWithReply {
     private var window: NSWindow!
     private var web: WKWebView!
-    private let queue = DispatchQueue(label: "app.appseat.local", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "app.lili.local", qos: .userInitiated)
     private var engineBusy = false
     private var writes = 0
     private var smokePath: URL?
@@ -198,7 +200,7 @@ private func runEngine(_ request: JSON, action: String) throws -> JSON {
         window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: style, backing: .buffered, defer: false)
         window.title = appName + "    ·    iPhone 桌面编辑器"
         window.appearance = NSAppearance(named: .aqua)
-        window.backgroundColor = NSColor(srgbRed: 1, green: 0.987, blue: 0.97, alpha: 1)
+        window.backgroundColor = NSColor(srgbRed: 252/255, green: 252/255, blue: 245/255, alpha: 1)
         window.titlebarSeparatorStyle = .none
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
@@ -287,7 +289,7 @@ private func runEngine(_ request: JSON, action: String) throws -> JSON {
         panel.canCreateDirectories = false
         panel.allowsMultipleSelection = false
         panel.directoryURL = knownFolder(request) ?? remote
-        if knownFolder(request) != nil { panel.message = "选择当前 iPhone 的记录文件夹。APPseat 会尝试记住此文件夹的只读访问，方便下次刷新。" }
+        if knownFolder(request) != nil { panel.message = "选择当前 iPhone 的记录文件夹。\(appName) 会尝试记住此文件夹的只读访问，方便下次刷新。" }
         return panel.runModal() == .OK ? panel.url : nil
     }
 
@@ -326,7 +328,7 @@ private func runEngine(_ request: JSON, action: String) throws -> JSON {
         let selected = folder
         let writing = ["save","apply"].contains(action)
         if writing {
-            if writes == 0 { activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "APPseat 正在保存数据") }
+            if writes == 0 { activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "\(appName) 正在保存数据") }
             writes += 1
         }
         queue.async {
@@ -421,7 +423,7 @@ private func runEngine(_ request: JSON, action: String) throws -> JSON {
 umask(0o077)
 MainActor.assumeIsolated {
     let app = NSApplication.shared
-    let delegate = APPseatApp()
+    let delegate = LiLiApp()
     app.delegate = delegate
     app.setActivationPolicy(.regular)
     withExtendedLifetime(delegate) { app.run() }

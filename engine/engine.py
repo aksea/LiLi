@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""APPseat · single-request local layout engine. Only USB.write performs a device write."""
+"""LiLi! · single-request local layout engine. Only USB.write performs a device write."""
 from __future__ import annotations
 
 import asyncio
@@ -407,7 +407,7 @@ def main():
     except TimeoutError:
         resp = {"error": "读取超时，请解锁手机并检查 USB 连接。"}
     except PermissionError:
-        resp = {"error": "无法访问本地文件，请检查 APPseat 的数据目录权限。"}
+        resp = {"error": "无法访问本地文件，请检查梨梨的数据目录权限。"}
     except Exception:
         resp = {"error": "读取失败，请检查本地文件和 USB 连接，解锁 iPhone 并信任此 Mac。"}
     print(json.dumps(resp, ensure_ascii=False, separators=(",", ":")))

@@ -1,6 +1,6 @@
-# 使用指南
+# 梨梨 LiLi! 使用指南
 
-[下载 APPseat](https://github.com/aksea/APPseat/releases/download/v1.0.0/APPseat-v1.0.0-macOS-arm64.zip)，解压后将 `APPseat.app` 拖入「应用程序」。
+梨梨由 APPseat 更名而来。[下载 APPseat v1.0.0](https://github.com/aksea/LiLi/releases/download/v1.0.0/APPseat-v1.0.0-macOS-arm64.zip)，解压后将 `APPseat.app` 拖入「应用程序」。
 
 v1.0.0 未经 Apple 公证，首次打开如遇拦截，请参阅 [Apple 的说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)。
 
@@ -8,7 +8,7 @@ v1.0.0 未经 Apple 公证，首次打开如遇拦截，请参阅 [Apple 的说�
 
 ## 整理桌面
 
-1. 用 USB 连接一台 iPhone，解锁并信任这台 Mac，然后打开 APPseat。
+1. 用 USB 连接一台 iPhone，解锁并信任这台 Mac，然后打开梨梨。
 2. 在「使用频率」中点「导入统计」，选择这台 iPhone 同步到 Mac 的记录文件夹。没有记录也可以手动拖动图标。
 3. 在「智能整理」中点「预览整理效果」，满意后点「保留更改」存为草稿。可用 ⌘Z 撤销编辑。
 4. 核对后点「应用到 iPhone」。写入后无法用 ⌘Z 恢复原布局，隐藏页、留白和专注模式关联可能变化。
@@ -24,8 +24,8 @@ v1.0.0 未经 Apple 公证，首次打开如遇拦截，请参阅 [Apple 的说�
 
 统计来自 Mac 同步的 iPhone 前台记录（App.InFocus），每次切回 App 也计一次。按北京时间剔除首尾两天，取最近 7 至 30 个完整日。覆盖率是桌面 App 的前台次数占所有可匹配 App 前台次数的比例。
 
-布局、图标、草稿、偏好和每日统计保存在本机的 `~/Library/Application Support/APPseat/`，旧版用户沿用 `拾屏/` 目录。
+布局、图标、草稿、偏好和每日统计保存在本机的 `~/Library/Application Support/LiLi!/`，升级时沿用原来的 `拾屏/` 或 `APPseat/` 目录。
 
 ## 离线演示
 
-[下载源码](https://github.com/aksea/APPseat/archive/refs/heads/main.zip)，解压后用桌面浏览器打开 `ui/index.html`。演示使用模拟数据，刷新即可重置。
+[下载源码](https://github.com/aksea/LiLi/archive/refs/heads/main.zip)，解压后用桌面浏览器打开 `ui/index.html`。演示使用模拟数据，刷新即可重置。

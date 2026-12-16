@@ -14,9 +14,9 @@ case "${1:-}" in
 esac
 ./test.sh
 
-app=build/APPseat.app
+app='build/LiLi!.app'
 version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
-output="build/APPseat-v$version$suffix-macOS-arm64.zip"
+output="build/LiLi-v$version$suffix-macOS-arm64.zip"
 tmp=$(mktemp -d build/package.XXXXXXXX)
 trap 'rm -rf "$tmp"' EXIT
 archive() {
@@ -33,7 +33,7 @@ if [ "$1" = --notarize ]; then
 fi
 archive "$tmp/final.zip"
 ditto -x -k "$tmp/final.zip" "$tmp/unpacked"
-copy="$tmp/unpacked/APPseat.app"
+copy="$tmp/unpacked/${app##*/}"
 codesign --verify --deep --strict "$copy"
 if [ "$1" = --notarize ]; then
   xcrun stapler validate "$copy"

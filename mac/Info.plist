@@ -3,15 +3,15 @@
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>local.shiping.layout</string>
 <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
-<key>CFBundleExecutable</key><string>APPseat</string>
-<key>CFBundleName</key><string>APPseat</string>
-<key>CFBundleDisplayName</key><string>APPseat</string>
+<key>CFBundleExecutable</key><string>LiLi</string>
+<key>CFBundleName</key><string>LiLi!</string>
+<key>CFBundleDisplayName</key><string>LiLi!</string>
 <key>CFBundleIconFile</key><string>AppIcon.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.0.0</string>
-<key>CFBundleVersion</key><string>3</string>
+<key>CFBundleShortVersionString</key><string>1.0.1</string>
+<key>CFBundleVersion</key><string>4</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
 <key>NSHighResolutionCapable</key><true/>
-<key>NSHumanReadableCopyright</key><string>APPseat · GPL-3.0-or-later · homescreen-mcp (MIT) · pymobiledevice3 (GPL-3.0-or-later)</string>
+<key>NSHumanReadableCopyright</key><string>LiLi! · GPL-3.0-or-later · homescreen-mcp (MIT) · pymobiledevice3 (GPL-3.0-or-later)</string>
 </dict></plist>

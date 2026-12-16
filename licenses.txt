@@ -1,4 +1,4 @@
-APPseat · Notices for the local build and runtime dependencies
+LiLi! · 梨梨 · Notices for the local build and runtime dependencies
 Python 3.12.13 (main, Mar 25 2026, 03:16:06) [Clang 22.1.1 ]
 A. HISTORY OF THE SOFTWARE
 ==========================
