@@ -1,0 +1,48 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>APPseat</title>
+<link rel="stylesheet" href="style.css">
+<script defer src="focus.js"></script><script defer src="model.js"></script><script defer src="demo.js"></script><script defer src="app.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand">APPseat</div>
+  <span class="flex"></span>
+  <button data-do="read" class="text" id="device" title="从 iPhone 重新读取"></button>
+  <button data-do="quick" class="round" data-icon="more" aria-label="更多操作" title="更多操作"></button>
+</header>
+<main>
+ <section id="workspace">
+  <div class="headline">
+   <h1 id="heading">我的桌面</h1>
+   <button data-do="breakdown" class="text" id="summary"></button>
+   <span class="flex"></span>
+   <button class="round" data-do="undo" title="撤销 ⌘ Z" data-icon="undo" aria-label="撤销"></button>
+   <button class="round" data-do="redo" title="重做 ⇧ ⌘ Z" data-icon="redo" aria-label="重做"></button>
+   <button data-do="suggest" data-icon="spark" class="tint" id="smart">智能整理</button>
+  </div>
+  <div id="scroll"><div id="stage"></div></div>
+  <div id="lower">
+   <div id="dock"></div>
+   <div id="canvasFoot"></div>
+  </div>
+ </section>
+ <aside id="aside">
+   <div id="sideHead"></div>
+   <div id="search" class="line">
+    <label class="search"><span id="searchIcon"></span><input type="search" id="query" placeholder="搜索 App" aria-label="搜索 App" autocomplete="off"><kbd>⌘ F</kbd></label>
+    <button data-do="sortMenu" class="round" data-icon="sort" title="排序与筛选" aria-label="排序与筛选"></button>
+   </div>
+   <div id="side"></div>
+   <div id="sideFoot"></div>
+ </aside>
+</main>
+<div id="toast" role="status"></div>
+<dialog id="modal"></dialog>
+<div id="busy" hidden><div><span class="spin"></span><b id="wait"></b></div></div>
+</body></html>

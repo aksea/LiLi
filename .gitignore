@@ -1,0 +1,17 @@
+.venv/
+.build/
+build/
+__pycache__/
+*.pyc
+.DS_Store
+
+# Local cache, device data and distribution artifacts
+current.plist
+prefs.json
+icons.json
+*.bookmark
+backups/
+*.app/
+*.zip
+.env
+.env.*
