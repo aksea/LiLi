@@ -1,17 +1,59 @@
-.venv/
+# macOS and editors
+.DS_Store
+._*
+.idea/
+.vscode/
+*.swp
+*.log
+*.tmp
+
+# Swift, Xcode and release builds
 .build/
 build/
-__pycache__/
-*.pyc
-.DS_Store
-
-# Local cache, device data and distribution artifacts
-current.plist
-prefs.json
-icons.json
-*.bookmark
-backups/
+dist/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.xcarchive/
+*.dSYM/
 *.app/
+*.dmg
+*.pkg
 *.zip
+/SHA256SUMS.txt
+
+# Development environments and test caches
+.venv/
+venv/
+node_modules/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Local settings and signing credentials
 .env
 .env.*
+!.env.example
+*.key
+*.pem
+*.p8
+*.p12
+*.mobileprovision
+*.provisionprofile
+
+# iPhone layouts, usage records and local state
+current.plist
+IconState.plist
+prefs.json
+icons.json
+*.icons/
+*.bookmark
+.lock
+App.InFocus/
+backups/
