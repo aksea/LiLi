@@ -4,6 +4,10 @@
 
 用 Mac 整理 iPhone 主屏幕。看看哪些 App 常用，把它们放上首页。低频 App 可以移到资源库，仍然安装在手机上。
 
+**[下载 APPseat v2.0.0 预发布版（Mac，约 22 MiB）](https://github.com/aksea/APPseat/releases/download/v2.0.0/APPseat-v2.0.0-macOS-arm64.zip)** · [发布说明与 SHA-256 校验](https://github.com/aksea/APPseat/releases/tag/v2.0.0)
+
+适用于 Apple 芯片 Mac，最低系统要求为 macOS 13。解压 ZIP，把 `APPseat.app` 拖入「应用程序」后打开，无需安装 Python。此版本使用临时签名，未经 Apple 公证。若系统拦截，请先确认下载来源并查看 [Apple 的说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)。
+
 ![APPseat 桌面编辑器和使用频率列表，图中均为模拟数据](docs/preview.png)
 
 ## 不接手机，先试一下
@@ -14,7 +18,7 @@
 
 ## 在 Mac 上使用
 
-目前面向 Apple 芯片 Mac 和 4 × 6 的 iPhone 主屏幕。应用使用非公开的 USB 接口，兼容性会受系统版本影响。当前构建仅做本机临时签名，未经 Apple 公证。
+目前支持 4 × 6 的 iPhone 主屏幕。应用使用非公开的 USB 接口，兼容性会受系统版本影响。
 
 1. 用数据线连接一台 iPhone，解锁并信任这台 Mac。打开应用读取桌面。
 2. 在「使用频率」中点「导入统计」，手动选择这台 iPhone 在 Mac 上同步的记录文件夹。没有同步记录时，仍可手动整理桌面。
@@ -63,4 +67,4 @@ Copyright © 2026 aksea and APPseat contributors.
 
 APPseat 的原创代码采用 [GNU GPL v3.0 或后续版本](LICENSE)（`GPL-3.0-or-later`）。你可以使用、修改和分发。分发修改版时，请保留许可和版权声明，标明改动及日期，按相同许可提供对应源码。项目按原样提供，不附带担保。
 
-[lib/homescreen](lib/homescreen) 选自 [homescreen-mcp](https://github.com/kats1123/homescreen-mcp/tree/1bf46f6304a3b7b04a07a86c63ce86b647b04e2f)，保留其 [MIT 许可](lib/homescreen/LICENSE)。USB 通信使用 [pymobiledevice3 11.77.5](https://pypi.org/project/pymobiledevice3/11.77.5/)（GPL-3.0-or-later）。依赖版本和许可文本见 [requirements.txt](requirements.txt) 与 [licenses.txt](licenses.txt)。
+[lib/homescreen](lib/homescreen) 选自 [homescreen-mcp](https://github.com/kats1123/homescreen-mcp/tree/1bf46f6304a3b7b04a07a86c63ce86b647b04e2f)，保留其 [MIT 许可](lib/homescreen/LICENSE)。USB 通信使用 [pymobiledevice3 11.77.5](https://pypi.org/project/pymobiledevice3/11.77.5/)（GPL-3.0-or-later）。依赖版本和许可文本见 [requirements.txt](requirements.txt) 与 [licenses.txt](licenses.txt)。[查看 v2.0.0 的依赖源码](docs/sources-v2.0.0.md)。
