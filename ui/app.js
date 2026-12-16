@@ -26,7 +26,8 @@ const act=(op,id)=>'data-do="'+op+'" data-id="'+esc(id)+'"';
 const fmt=n=>n.toLocaleString('en-US');
 const dates=u=>u?.dates?.length?u.dates[0].slice(5).replace('-','/')+' – '+u.dates.at(-1).slice(5).replace('-','/'):'暂无统计';
 
-const demo=!window.webkit?.messageHandlers?.bridge;
+const standalone=!window.webkit?.messageHandlers?.bridge;
+let demo=standalone;
 const rpc=async(action,params={})=>{
   if(demo)throw Error('演示模式下无法访问设备。');
   const res=await window.webkit.messageHandlers.bridge.postMessage({action,...params});
@@ -36,6 +37,7 @@ const rpc=async(action,params={})=>{
 
 let snap,prefs={},pref,draft,online=false,reading=false,history=[],future=[],dragged,toastTimer,candidate=null,waiting=false,readHint='',busy=false;
 let mode='draft',tab='all',sort='count',trial=null,options={},tray=new Set();
+const keepOnce=new Set();
 const view={freq:false,numbers:false,actions:false,swap:true};
 let scores={}, iconMemo=new Map();
 const shown=()=>snap;
@@ -96,7 +98,7 @@ function configure(data){
  snap=data.snapshot;if(!snap)return;
  prefs.byDevice??={};pref=prefs.byDevice[snap.device]??={};
  for(const k of ['pin','omit'])pref[k]=(pref[k]||[]).filter(i=>snap.items[i]?.kind==='app');
- mode='draft';history=[];future=[];trial=null;tray.clear();candidate=null;waiting=false;
+ mode='draft';history=[];future=[];trial=null;tray.clear();keepOnce.clear();candidate=null;waiting=false;
  draft=P.clone(snap.layout);
  if(pref.custom?.base===snap.base){
    try{draft=P.check(pref.custom.layout,snap.items);}catch{delete pref.custom;}
@@ -157,6 +159,28 @@ function pageCard(pg,n){
   return item(id,'style="grid-area:'+r+'/'+c+'/span '+h+'/span '+w+'"',n+','+i);
  }).join('')+'</div></section>';
 }
+// Animate only the visible tiles that changed position between two layouts.
+function rearrange(draw){
+ const stage=$('stage');
+ if(matchMedia('(prefers-reduced-motion: reduce)').matches){draw();return;}
+ const area=$('scroll').getBoundingClientRect();
+ const positions=new Map();
+ function visible(visit){
+   for(const el of stage.querySelectorAll('.app[data-id]')){
+     const rect=el.getBoundingClientRect();
+     if(rect.bottom>area.top&&rect.top<area.bottom)visit(el,rect);
+   }
+ }
+ visible((el,rect)=>positions.set(el.dataset.id,rect));
+ draw();
+ visible((el,rect)=>{
+   const old=positions.get(el.dataset.id);
+   const x=old?old.left-rect.left:0,y=old?old.top-rect.top:0;
+   if(old&&!x&&!y)return;
+   const from=old?{transform:'translate('+x+'px,'+y+'px)'}:{transform:'scale(.84)',opacity:0};
+   el.animate([from,{transform:'none',opacity:1}],{duration:old?320:240,easing:'cubic-bezier(.22,.8,.26,1)'});
+ });
+}
 function renderStage(){
  const l=layout(),usage=pref.usage;
  const classes=(view.freq&&usage?'frequency ':'')+(view.numbers?'numbers ':'')+(view.actions?'actions':'');
@@ -167,6 +191,7 @@ function renderStage(){
  $('heading').textContent=trial?'整理预览':mode==='current'?'手机桌面':changed()?'编辑桌面':'我的桌面';
  $('comparison').hidden=!trial;
  for(const b of $('comparison').children)b.setAttribute('aria-pressed',String((b.dataset.do==='before')===(mode==='current')));
+ $('lower').classList.toggle('preview',!!trial);
  const locked=mode==='current';
  $('canvasFoot').innerHTML=trial?(locked?'<span class="dockName">Dock</span>':btn('tweak','手动微调','text spice')):
   locked?btn('compare',P.folders(draft)?'展开文件夹':'返回编辑','tint'):
@@ -182,7 +207,7 @@ function appList(reset=false){
    return sort==='name'?byName:(sort==='days'?cb.days-ca.days:sort==='last'?cb.last.localeCompare(ca.last):0)||cb.count-ca.count||cb.days-ca.days||byName;
  });
  const filters=Object.entries({all:'全部',home:'桌面',lib:'资源库'}).map(([k,name])=>btn('tab',name,tab===k?'active':'','data-tab="'+k+'" '+(k==='lib'?'data-to="library"':''))).join('');
- $('side').innerHTML='<div class="filters">'+filters+'<span class="flex"></span>'+(tab==='rare'?btn('tab','低频 ×','active','data-tab="all"'):'<small>'+visible.length+' 个</small>')+'</div><div id="items">'+
+ $('side').innerHTML='<div class="filters">'+filters+'<span class="flex"></span>'+(tab==='rare'?btn('tab','低频 ×','active','data-tab="all"'):'')+'</div><div id="items">'+
  visible.map(id=>{
    const it=snap.items[id],s=scores[id],pin=pref.pin.includes(id),lib=library.has(id);
    return '<div class="row" '+act('detail',id)+' role="button" tabindex="0" '+(editable()?'draggable="true"':'')+'>'+tile(id)+'<div class="flex"><strong>'+esc(it.name)+(pin?' '+svg('pin',12):'')+'</strong><small>'+P.location(l,id)+(pref.usage?' · '+s.days+' 天活跃':'')+'</small></div><span class="amount">'+(pref.usage?(s.count?fmt(s.count)+' <i>次</i>':'<i>无记录</i>'):'')+'</span>'+
@@ -199,7 +224,7 @@ function rank(l,pages=[0]){
  return copy;
 }
 function suggest(){
- let next=P.recommend({...snap,layout:draft},{...pref,...options});
+ let next=P.recommend({...snap,layout:draft},{...pref,...options,pin:[...pref.pin,...keepOnce]});
  if(!options.keep)next=rank(next,next.pages.map((_,i)=>i));
  return P.check(next,snap.items);
 }
@@ -208,6 +233,8 @@ function updatePlan(){
  $('daysText').textContent=days;
  slider.style.setProperty('--fill',100*(days-1)/(slider.max-1)+'%');
  $('threshold').hidden=!options.filter;
+ slider.setAttribute('aria-valuetext',days+' 天');
+ $('daysNote').hidden=!P.canFilter(pref.usage,days);
  const hint=$('daysHint');
  hint.hidden=P.canFilter(pref.usage,days);
  hint.textContent=hint.hidden?'':'只有 '+pref.usage.dates.length+' 天记录，暂不移出 App。';
@@ -215,50 +242,60 @@ function updatePlan(){
  const add=trial.pages[0].filter(id=>scores[id]&&!home.includes(id));
  $('newHome').innerHTML=add.length?'<div class="mini">'+add.slice(0,6).map(id=>
   btn('detail',tile(id),'','data-id="'+esc(id)+'" aria-label="'+esc(snap.items[id].name)+'" title="'+esc(snap.items[id].name)+'"')
- ).join('')+'<small>新进 '+add.length+' 个</small></div>':'';
+ ).join('')+'<small>移入 '+add.length+' 个</small></div>':'';
  const before=mode==='current',same=P.same(snap.layout,trial),offline=!demo&&!online;
  const changes=diff(trial),out=changes.out.length,into=changes.into.length;
- const summary=[out?'移入资源库 '+out+' 个':'',into?'放回桌面 '+into+' 个':''].filter(Boolean).join(' · ');
- const note=before?'正在查看整理前的桌面':same?'桌面已符合当前规则':demo?'演示模式，只更新模拟桌面':offline?'重新连接 iPhone 后即可应用':'点下即写入 iPhone，写入后无法撤销';
- $('sideFoot').innerHTML=(!same&&!before?btn('review',(summary||'查看变更')+svg('next',13),'text spice changes'):'')+
+ const summary=[out?'收起 '+out+' 个':'',into?'放回 '+into+' 个':''].filter(Boolean).join(' · ');
+ const note=before?'切回「整理后」可继续':same?'已经整理好了':demo?'只更改示例桌面':offline?'连接 iPhone 后才能应用':'仅调整布局，应用后无法撤销';
+ const action=demo?'整理示例桌面':'应用到 iPhone';
+ $('sideFoot').innerHTML=(!before&&(!same||keepOnce.size)?btn('review',(summary||'查看变更')+svg('next',13),'text spice changes'):'')+
   '<small>'+note+'</small>'+
-  (before?btn('after','查看整理后','primary'):btn('pear','应用到 iPhone','primary','id="pear" '+(same||offline?'disabled':'')));
+  (before?'<button class="primary" disabled>'+action+'</button>':btn('pear',action,'primary','id="pear" '+(same||offline?'disabled':'')));
  if(!before&&!same&&!offline&&!demo)$('pear').dataset.plan=JSON.stringify({action:'apply',base:snap.base,layout:trial});
 }
 function suggestionPanel(){
  const before=$('side').scrollTop,max=Math.max(P.policy().days,options.days,pref.usage.dates.length);
- const option=(k,title,detail)=>'<label class="option"><span>'+title+'<small>'+detail+'</small></span><input type="checkbox" role="switch" data-option="'+k+'" '+(options[k]?'checked':'')+'></label>';
+ const option=(k,title)=>'<label class="option"><span>'+title+'</span><input type="checkbox" role="switch" data-option="'+k+'" '+(options[k]?'checked':'')+'></label>';
  const folders=P.folders(draft);
- $('side').innerHTML='<div class="suggestions"><h3>常用 App 优先放首页</h3>'+
-  '<p>按 '+pref.usage.dates.length+' 天内的前台次数挑选。'+(folders?'展开 '+folders+' 个文件夹，':'')+'保留 Dock、小组件和网页入口。</p><div id="newHome"></div>'+
-  (stale()?'<div class="warn">统计超过 3 天未更新，请核对预览。</div>':'')+
-  option('keep','保留同页顺序','关闭后按使用频率从高到低排')+
-  option('include','从资源库补入常用 App','手动移出的 App 不会补回')+
-  option('filter','收起其他页的低频 App','移入资源库，仍可搜索和使用')+
-  '<div id="threshold"><label for="days">其他页至少活跃 <b id="daysText"></b> 天</label><input type="range" min="1" max="'+max+'" id="days" value="'+options.days+'" aria-describedby="daysHint">'+
+ $('side').innerHTML='<div class="suggestions"><p>按最近 '+pref.usage.dates.length+' 天的使用次数挑选。'+(folders?'展开 '+folders+' 个文件夹。':'')+'保留 Dock、小组件和网页入口。</p><div id="newHome"></div>'+
+  (stale()?'<div class="warn">记录已超过 3 天，请核对预览。</div>':'')+
+  option('keep','保留同页顺序')+
+  option('include','从资源库补入常用 App')+
+  option('filter','收起其他页不常用的 App')+
+  '<div id="threshold"><label for="days">至少用过 <b id="daysText"></b> 天就留下</label><input type="range" min="1" max="'+max+'" id="days" value="'+options.days+'" aria-describedby="daysHint">'+
+  '<small id="daysNote">其余的移入资源库，随时可以搜到。</small>'+
   '<small id="daysHint" aria-live="polite" hidden></small></div></div>';
  updatePlan();
  $('side').scrollTop=before;
 }
 function render(){
  const visible=!!snap,ready=online&&visible;
- $('device').innerHTML=demo?'演示数据 · 重置'+svg('refresh',14):svg('phone',18)+(reading?'正在读取…':ready?'iPhone 已连接':visible?'离线预览':'连接 iPhone')+svg('refresh',14);
- $('device').title=demo?'仅使用模拟数据，点击重置演示':readHint||'从 iPhone 重新读取';
- $('device').disabled=reading;
+ document.body.classList.toggle('emptyDesk',!visible);
+ $('device').innerHTML=demo?(standalone?'演示数据 · 重置':'退出示例')+svg('refresh',14):svg('phone',18)+(reading?'正在读取…':ready?'iPhone 已连接':visible?'离线预览':'连接 iPhone')+svg('refresh',14);
+ $('device').title=demo?(standalone?'重置示例桌面':'退出示例并重新读取 iPhone'):readHint||'从 iPhone 重新读取';
  for(const k of ['undo','redo'])document.querySelector('[data-do="'+k+'"]').disabled=!visible||(!editable()&&!P.folders(draft))||!!trial||!(k==='undo'?history:future).length;
+ for(const b of document.querySelectorAll('.headline .round'))b.hidden=!!trial||!(history.length||future.length);
  $('aside').hidden=!visible;
  $('smart').disabled=!visible||!pref.usage;
  $('smart').title=visible&&!pref.usage?'读取使用记录后即可预览':'按使用频率预览桌面，确认后再应用';
  if(!snap){
-  $('stage').innerHTML='<div class="starter"><i>'+svg('phone',36)+'</i><h2>连接你的 iPhone</h2><p>插入数据线，解锁手机并信任这台 Mac。</p>'+btn('read','从 iPhone 读取','primary')+'</div>';return;
+  $('stage').innerHTML='<div class="starter"><img alt="" src="icon.png" width="108" height="108"><h2>给 iPhone 理一理</h2><p>用数据线连接 iPhone，解锁后轻点「信任」。</p>'+
+    btn('read','重新读取','tint')+btn('example','先试试示例桌面','flat')+'</div>';return;
  }
  scores=P.stats(snap.items,pref.usage);
  const smart=!!trial;
  $('sideFoot').classList.toggle('planFoot',smart);
  $('smart').hidden=smart;
  $('backToUsage').hidden=!smart;
+ document.querySelector('header [data-do=quick]').hidden=smart;
+ const retry=smart&&!demo&&!online;
+ if(smart){
+   $('device').innerHTML=demo?'示例桌面':online?'iPhone 已连接':'重新连接'+svg('refresh',14);
+   $('device').title=retry?'核对桌面并保留预览':'';
+ }
+ $('device').disabled=reading||(smart&&!retry);
  $('search').hidden=smart;
- $('sideHead').innerHTML=smart?'<h2>梨一下！</h2><span class="flex"></span>'+btn('apps',svg('close',16),'round close','aria-label="关闭整理预览"'):
+ $('sideHead').innerHTML=smart?'<h2>常用 App 放首页</h2>':
  '<h2>使用频率</h2><span class="flex"></span>'+(pref.usage?'<small>'+esc(dates(pref.usage))+'</small>':'');
  if(!smart){
    $('sideFoot').replaceChildren();
@@ -374,8 +411,47 @@ async function readDevice(auto=false){
     }
   }catch(e){
     online=false;readHint=e.message;
-    if(!auto)problem(e);
+    if(!auto&&snap)problem(e);else if(!auto)toast('请检查数据线，解锁 iPhone 后再试。');
   }finally{reading=false;render();}
+}
+// Exceptions live only for this preview. Persistent pins are a separate, explicit choice.
+function inspectPlan(search=false){
+ const changes=diff(trial),original=P.all(snap.layout);
+ const moved=original.filter(id=>!changes.out.includes(id)&&P.location(snap.layout,id)!==P.location(trial,id));
+ const ids=[...new Set([...changes.out,...keepOnce,...changes.into,...moved])];
+ modal('整理后的位置','<label class="search">'+svg('search')+'<input type="search" id="findPlan" aria-label="查找 App" placeholder="查找 App"></label>'+
+  '<div id="changes"></div>');
+ const field=$('findPlan');
+ function list(){
+   const q=field.value.trim().toLowerCase();
+   const rows=q?knownIds(snap.items).filter(id=>snap.items[id].name.toLowerCase().includes(q)):ids;
+   $('changes').innerHTML=rows.map(id=>{
+     const kept=keepOnce.has(id),where=P.location(trial,id);
+     const canKeep=kept||changes.out.includes(id)&&!draft.library.includes(id);
+     const choice=canKeep?btn('exception',kept?'已保留':'本次保留',kept?'tint':'flat',
+      'data-id="'+esc(id)+'" aria-pressed="'+kept+'"'):'';
+     return '<div class="line" data-item="'+esc(id)+'">'+tile(id)+'<strong class="flex">'+esc(snap.items[id].name)+'</strong><small>'+where+'</small><span class="choice">'+choice+'</span></div>';
+   }).join('')||'<p>'+(q?'没有找到这个 App':'这次只调整了图标顺序或文件夹。')+'</p>';
+ }
+ field.oninput=list;
+ field.onkeydown=e=>{
+   if(e.key==='Escape'&&!e.isComposing){e.preventDefault();e.stopPropagation();close();}
+ };
+ list();
+ if(search)field.focus();
+ $('changes').onclick=e=>{
+   const button=e.target.closest('[data-do=exception]');if(!button)return;
+   const id=button.dataset.id,was=keepOnce.has(id);
+   if(was)keepOnce.delete(id);else keepOnce.add(id);
+   try{trial=suggest();}catch(err){
+     if(was)keepOnce.add(id);else keepOnce.delete(id);
+     problem(err);return;
+   }
+   mode='draft';renderStage();updatePlan();
+   button.textContent=was?'本次保留':'已保留';
+   button.setAttribute('aria-pressed',String(!was));button.className=was?'flat':'tint';
+   for(const row of $('changes').querySelectorAll('[data-item]'))row.querySelector('small').textContent=P.location(trial,row.dataset.item);
+ };
 }
 function review(confirm=false){
  const f=diff(),l=layout();
@@ -387,24 +463,26 @@ function review(confirm=false){
  const moved=P.all(l).filter(i=>!f.into.includes(i)&&location(snap.layout,i)!==location(l,i));
  if(moved.length)body+='<h3>跨页移动 · '+moved.length+'</h3><p>'+moved.map(i=>esc(snap.items[i].name)+' → '+location(l,i)).join('、')+'</p>';
  if(!f.out.length&&!f.into.length&&!moved.length)body+='<p>'+(P.same(snap.layout,l)?'当前布局与读取时一致。':'图标顺序或文件夹结构有变化。')+'</p>';
- body+='</div><p>'+(demo?'仅演示桌面变化，刷新页面即可重置。':'只调整桌面位置，移到资源库的 App 仍然安装在手机上。写入后会重新读取布局核对。')+'</p><div class="end">'+btn('close',trial?'返回预览':'返回编辑')+(confirm?btn('confirm','继续','primary'):'')+'</div>';
+ body+='</div><p>'+(demo?'仅演示桌面变化，刷新页面即可重置。':'只调整桌面位置，移到资源库的 App 仍然安装在手机上。写入后会重新读取布局核对。')+'</p><div class="end">'+btn('close','返回编辑')+(confirm?btn('confirm','继续','primary'):'')+'</div>';
  modal('核对桌面变更',body);
 }
 function setPanel(name){
  if(name==='suggest'){
   if(!pref.usage?.dates?.length)return;
-  resetOptions();trial=suggest();mode='draft';$('query').value='';
+  keepOnce.clear();resetOptions();trial=suggest();mode='draft';$('query').value='';
  }else if(trial){
   trial=null;mode=P.folders(draft)?'current':'draft';resetOptions();
  }
- render();$('side').scrollTop=0;
+ rearrange(render);$('side').scrollTop=0;
+ if(name==='suggest')$('backToUsage').focus({preventScroll:true});
+ else if(name==='apps')$('smart').focus({preventScroll:true});
 }
 async function applyLayout(plan,policy){
  const payload={base:snap.base,layout:P.check(plan,snap.items)};
  await during('正在整理并核对 iPhone 桌面…',async()=>{
   try{
    const data=await rpc('apply',payload);if(data.cancelled)return;
-   Object.assign(pref,policy);delete pref.custom;persist();configure(data);toast('已整理好，手机桌面核对完成。');
+   Object.assign(pref,policy);delete pref.custom;persist();configure(data);toast('整理好了，iPhone 桌面已更新。');
   }catch(e){online=false;throw e;}
  });
 }
@@ -413,7 +491,7 @@ function sorting(){
 }
 function quick(){
  const tools=Object.entries({freq:'频率标记',numbers:'前台次数',actions:'常显移动按钮',swap:'拖动交换位置'});
- modal('更多操作','<div class="quick">'+(demo?'':btn('read',svg('refresh')+'从 iPhone 读取')+(!trial&&online&&(pref.usage||waiting||candidate)?btn('manual',svg('chart')+'重新选择使用记录'):''))+
+ modal('更多操作','<div class="quick">'+(demo||trial?'':btn('read',svg('refresh')+'从 iPhone 读取')+(online&&(pref.usage||waiting||candidate)?btn('manual',svg('chart')+'重新选择使用记录'):''))+
  btn('pins',svg('pin')+'固定项目　'+pref.pin.length)+btn('tray',svg('grid')+'暂存区　'+tray.size)+
  (!trial&&P.folders(draft)?btn('unfold',svg('folder')+'展开所有文件夹'):'')+
  (editable()&&pref.usage?btn('rank',svg('sort')+'仅按频率重排首页'):'')+
@@ -427,7 +505,20 @@ async function run(el){
  if(op==='help'){
   modal('使用梨梨 LiLi!','<h3>读取和排列</h3><p>用 USB 连接并解锁 iPhone。启动时读取当前布局。拖到图标上可交换位置，关闭「交换」后可插入排序。点图标查看详细记录，⌘Z 撤销编辑。</p><h3>按频率整理</h3><p>点「梨一下！」即可预览。调整选项，切换「整理前」和「整理后」对照，确认后点「应用到 iPhone」。其他页面按活跃天数筛选。图钉可让低频 App 留在桌面，手动移出的 App 不会自动补回。</p><h3>暂存和资源库</h3><p>打开「使用频率」里的资源库，或点击图标查看详情，即可移出桌面。小组件和网页入口需留在桌面。</p><h3>写入手机</h3><p>只有点「应用到 iPhone」才会写入手机。请先核对变更，写入后不能用撤销键还原。iOS 可能改变手动留白、隐藏页和专注模式关联。</p><div class="end">'+btn('close','完成','primary')+'</div>');return;
  }
- if(op==='read'){if(demo){location.reload();return;}close();await during('正在读取 iPhone…',()=>readDevice());return;}
+ if(op==='example'&&!snap){demo=true;const data=demoData();prefs=data.prefs;configure(data);return;}
+ if(op==='read'){
+   if(demo){location.reload();return;}
+   if(trial){
+     await during('正在核对 iPhone 桌面…',async()=>{
+       const {snapshot}=await rpc('read');
+       if(snapshot?.device!==snap.device||snapshot.base!==snap.base){
+         online=false;toast('手机或桌面已变化，请退出预览后重新读取。');return;
+       }
+       online=true;readHint='';
+     });
+   }else await during('正在读取 iPhone…',()=>readDevice());
+   return;
+ }
  if(!snap){toast('请先连接并读取 iPhone。');return;}
  if(Object.hasOwn(view,op)){view[op]=!view[op];prefs.display=view;persist();render();quick();return;}
  if(['toggle','pin','move','rank','unfold','library','pins','dismiss','pinClear','confirm'].includes(op))close();
@@ -448,13 +539,13 @@ async function run(el){
   case 'redo':replay(future,history);break;
   case 'before':case 'after':
    if(!trial)return;
-   mode=op==='before'?'current':'draft';renderStage();updatePlan();break;
+   mode=op==='before'?'current':'draft';rearrange(renderStage);updatePlan();break;
   case 'tweak':
    if(!trial||mode==='current')return;
    commit({draft:trial,...options});toast('可继续拖动微调，尚未写入手机。');break;
   case 'pear':
    if(!trial||mode==='current'||P.same(snap.layout,trial))return;
-   if(demo){commit({draft:trial,...options});toast('模拟桌面已整理，点击右上角可重置。');return;}
+   if(demo){commit({draft:trial,...options});toast('示例桌面整理好了。');return;}
    if(online)await applyLayout(trial,options);
    break;
   case 'rank':if(editable()){const l=rank(draft);if(P.same(draft,l)){toast('首页已按次数排列');return;}commit({draft:l});}break;
@@ -480,7 +571,7 @@ async function run(el){
   case 'pin':pinApp(id);break;
   case 'pins':modal('固定项目','<p>固定的 App 不受活跃天数限制。点开 App 可单独取消固定。</p><div class="wrap">'+(pills(pref.pin)||'暂无固定项目')+'</div><h3>手动移入资源库</h3><div class="wrap">'+(pills(pref.omit)||'暂无手动移出项目')+'</div><div class="end">'+(editable()?btn('pinClear','清空偏好','',pref.pin.length+pref.omit.length?'':'disabled'):'')+btn('close','完成','primary')+'</div>');break;
   case 'pinClear':commit({pin:[],omit:[],draft});break;
-  case 'review':review(false);break;
+  case 'review':if(trial)inspectPlan();else review(false);break;
   case 'apply':if(online&&editable()&&changed())review(true);break;
   case 'confirm':{
    if(!online||!editable()||!changed())return;
@@ -495,8 +586,9 @@ document.addEventListener('click',e=>{
  run(el).catch(problem);
 });
 document.addEventListener('keydown',e=>{
- if(busy||$('modal').open)return;
+ if(busy||$('modal').open||!snap)return;
  if(trial&&e.key==='Escape'){setPanel('apps');return;}
+ if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='f'&&trial){e.preventDefault();inspectPlan(true);return;}
  if(e.target.closest('input,select'))return;
  if(e.key==='Enter'&&e.target.matches('[role=button]')){e.preventDefault();e.target.click();}
  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();runOp(e.shiftKey?'redo':'undo');}
@@ -510,7 +602,7 @@ $('side').oninput=e=>{
  try{
   if(el.id==='days')options.days=Number(el.value);
   else options[el.dataset.option]=el.checked;
-  trial=suggest();mode='draft';renderStage();updatePlan();
+  trial=suggest();mode='draft';rearrange(renderStage);updatePlan();
  }catch(err){options=prev;render();problem(err);}
 };
 function leave(){document.querySelectorAll('.over').forEach(x=>x.classList.remove('over'));}
@@ -547,7 +639,7 @@ window.exercise=()=>{
   setPanel('suggest');P.check(trial,snap.items);
   if(!$('pear')||layout()!==trial)throw Error('未显示整理预览');
   $('comparison').firstElementChild.click();
-  if($('pear')||layout()!==snap.layout)throw Error('对照原桌面失败');
+  if($('pear')||$('sideFoot').querySelector('button:enabled')||layout()!==snap.layout)throw Error('对照原桌面失败');
   $('comparison').lastElementChild.click();
   if(!$('pear')||layout()!==trial)throw Error('返回预览失败');
   setPanel('apps');
@@ -557,7 +649,7 @@ window.exercise=()=>{
  future=[];render();$('toast').className='';
 };
 async function start(){
- document.querySelectorAll('[data-icon]').forEach(b=>b.insertAdjacentHTML('afterbegin',svg(b.dataset.icon,b.dataset.icon==='more'?25:b.dataset.icon==='chart'?17:20)));
+ document.querySelectorAll('[data-icon]').forEach(b=>b.insertAdjacentHTML('afterbegin',svg(b.dataset.icon,b.dataset.icon==='more'?25:20)));
  $('searchIcon').innerHTML=svg('search',15);
  try{
   if(demo){
@@ -566,7 +658,7 @@ async function start(){
   prefs=await rpc('prefs');for(const k in view)if(typeof prefs.display?.[k]==='boolean')view[k]=prefs.display[k];
   configure(await rpc('load'));await during('正在读取 iPhone…',()=>readDevice(true));
   window.addEventListener('iphone-connected',()=>{
-    if(busy||reading||trial||changed()||history.length||future.length||tray.size||dragged||$('modal').open)return;
+    if(demo||busy||reading||trial||changed()||history.length||future.length||tray.size||dragged||$('modal').open)return;
     during('正在读取 iPhone…',()=>readDevice(true));
   });
  }catch(e){problem(e);}
