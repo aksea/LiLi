@@ -16,9 +16,9 @@ open build/APPseat.app
 
 ## 打包
 
-`./package.sh --local` 生成本机测试包，文件名带 `-local`。
+`./package.sh --local` 生成临时签名的 ZIP。v1.0.0 使用此方式构建，发布时去掉文件名中的 `-local`。
 
-正式打包需要 Xcode、Developer ID Application 证书和 [Apple 公证凭据](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)。设置 `DEVELOPER_ID` 为完整签名身份、`NOTARY_PROFILE` 为钥匙串中的公证配置名，运行 `./package.sh --notarize`。
+公证打包需要 Xcode、Developer ID Application 证书和 [Apple 公证凭据](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)。设置 `DEVELOPER_ID` 为完整签名身份、`NOTARY_PROFILE` 为钥匙串中的公证配置名，运行 `./package.sh --notarize`。
 
 脚本会签名、测试、提交 Apple 公证，并在解压后验证公证票据和 Gatekeeper。通过后在 `build/` 生成 ZIP，发布到 GitHub 需单独操作。
 

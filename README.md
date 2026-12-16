@@ -6,11 +6,12 @@
 <p align="center">在 Mac 上按使用频率整理 iPhone 主屏幕。</p>
 
 <p align="center">
-  <strong><a href="https://github.com/aksea/APPseat/releases">下载 macOS 版</a></strong> ·
+  <strong><a href="https://github.com/aksea/APPseat/releases/download/v1.0.0/APPseat-v1.0.0-macOS-arm64.zip">下载 macOS 版</a></strong> ·
+  <a href="https://github.com/aksea/APPseat/releases">发布记录</a> ·
   <a href="docs/guide.md">使用指南</a> ·
   <a href="docs/build.md">从源码构建</a>
   <br>
-  <sub>Apple 芯片 · macOS 13+</sub>
+  <sub>v1.0.0 · Apple 芯片 · macOS 13+ · 未经 Apple 公证</sub>
 </p>
 
 ![APPseat 主屏幕预览与使用频率](docs/preview.png)
