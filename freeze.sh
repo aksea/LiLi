@@ -12,7 +12,8 @@ source = Path(__import__(sysconfig._get_sysconfigdata_name()).__file__)
 config = source.read_text().replace(sys.base_prefix, "/usr/local")
 (Path("build/public-python") / source.name).write_text(config)
 PYTHON
-PYTHONPATH="$PWD/lib" "$PYTHON" -m PyInstaller -y --clean --log-level WARN --onedir \
+PYINSTALLER_CONFIG_DIR="$PWD/build/pyinstaller" PYTHONPATH="$PWD/lib" \
+  "$PYTHON" -m PyInstaller -y --clean --log-level WARN --onedir \
   --paths "$PWD/build/public-python" --workpath build/work --distpath build/dist --specpath build --name engine \
   --collect-data pymobiledevice3 --copy-metadata pymobiledevice3 \
   --exclude-module pytest --exclude-module tkinter --exclude-module IPython --exclude-module PIL \
