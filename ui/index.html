@@ -21,7 +21,10 @@
  <section id="workspace">
   <div class="headline">
    <h1 id="heading">我的桌面</h1>
-   <button data-do="breakdown" class="text" id="summary"></button>
+   <div id="comparison" role="group" aria-label="对照手机桌面" hidden>
+    <button data-do="before">整理前</button>
+    <button data-do="after">整理后</button>
+   </div>
    <span class="flex"></span>
    <button class="round" data-do="undo" title="撤销 ⌘ Z" data-icon="undo" aria-label="撤销"></button>
    <button class="round" data-do="redo" title="重做 ⇧ ⌘ Z" data-icon="redo" aria-label="重做"></button>

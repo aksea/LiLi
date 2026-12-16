@@ -36,7 +36,7 @@ const rpc=async(action,params={})=>{
 };
 
 let snap,prefs={},pref,draft,online=false,reading=false,history=[],future=[],dragged,toastTimer,focusHint='',readHint='',busy=false;
-let mode='draft',panel='apps',tab='all',sort='count',trial=null,options={},tray=new Set();
+let mode='draft',tab='all',sort='count',trial=null,options={},tray=new Set();
 const view={freq:false,numbers:false,actions:false,swap:true};
 let scores={}, iconMemo=new Map();
 const shown=()=>snap;
@@ -90,29 +90,9 @@ function loadIcons(){
     }catch{}
   }
 }
-function diff(){
-  const l=layout(),now=P.home(snap.layout,snap.items),next=P.home(l,shown().items);
+function diff(l=layout()){
+  const now=P.home(snap.layout,snap.items),next=P.home(l,shown().items);
   return {out:now.filter(id=>!next.includes(id)),into:next.filter(id=>!now.includes(id))};
-}
-function breakdown(){
-  const l=layout(), seen=new Set(), data=[l.dock,...l.pages].map((part,i)=>{
-    const ids=[],fixed=[];
-    for(const id of P.flatten(part)){
-      const item=shown().items[id],b=item.bundle;
-      if(item.kind!=='app'){fixed.push(item.name);continue;}
-      if(!seen.has(b))ids.push(b);
-      seen.add(b);
-    }
-    ids.sort((a,b)=>scores[b].count-scores[a].count);
-    return {name:i===0?'Dock':i===1?'首页':'第 '+i+' 页',ids,fixed,sum:ids.reduce((t,b)=>t+scores[b].count,0)};
-  });
-  const total=P.summary(l,shown().items,scores).total;
-  return {data,total};
-}
-function showUsage(){
-  const {data,total}=breakdown();
-  const body='<p>'+dates(pref.usage)+' · 共 '+fmt(total)+' 次前台记录。Dock 单独计算，重复图标只算一次。</p><div class="history">'+data.map(({name,ids,fixed,sum})=>'<div class="record"><div class="between"><strong>'+name+' · '+ids.length+' 个 App</strong><strong>'+fmt(sum)+' 次　'+(100*sum/(total||1)).toFixed(1)+'%</strong></div><div class="sub">'+ids.map(id=>esc(shown().items[id].name)+' '+fmt(scores[id].count)).join('、')+'</div>'+(fixed.length?'<div class="sub">不参与统计　'+fixed.map(esc).join('、')+'</div>':'')+'</div>').join('')+'</div><p>整理时，首页优先放前台次数最多的 App。保留原来的相对位置，其他页再按活跃天数筛选。</p><div class="end">'+(editable()?btn('rank','首页按次数从高到低排'):'')+btn('close','完成','primary')+'</div>';
-  modal('逐页看使用频率',body);
 }
 function configure(data){
  snap=data.snapshot;if(!snap)return;
@@ -156,7 +136,7 @@ function item(id,pos='',folderPosition=''){
  const score=scores[id],level=score&&pref.usage?tiers[grade(id)]:'',allowed=editable()&&!folder;
  const title=it.name+(score&&pref.usage?' · '+fmt(score.count)+' 次 · '+score.days+' 天':'');
  const dim=!(folder?id.items.some(match):match(id));
- const klass=(dim?' dim':'')+(trial&&!folder&&P.location(draft,id)!==P.location(trial,id)?' changed':'');
+ const klass=(dim?' dim':'')+(trial&&!folder&&mode==='draft'&&P.location(snap.layout,id)!==P.location(trial,id)?' changed':'');
  const attrs=(folder?'data-do="folder" data-pos="'+folderPosition+'"':act('detail',id))+' tabindex="0" role="button" title="'+esc(title)+'" aria-label="'+esc(title)+'" '+(allowed?'draggable="true" ':'')+pos;
  if(it.kind==='widget'){
    const arrows=allowed?Object.keys(widgetMoves(id)).map(k=>control('nudge',k,({next:'右移',prev:'左移',up:'上移',down:'下移'})[k],'data-id="'+esc(id)+'" data-dir="'+k+'"')).join(''):'';
@@ -188,10 +168,10 @@ function renderStage(){
  $('dock').className=classes;
  $('dock').innerHTML='<div class="dockGrid" data-to="dock">'+l.dock.map(i=>item(i)).join('')+'</div>';
  $('heading').textContent=trial?'整理预览':mode==='current'?'手机桌面':changed()?'编辑桌面':'我的桌面';
- $('summary').innerHTML='<span>'+l.pages.length+' 页 · '+appIds(l).length+' 个 App</span>'+svg('down',14);
- const f=diff(),locked=mode==='current';
- const across=trial?P.all(l).filter(i=>!draft.library.includes(i)&&P.location(draft,i)!==P.location(l,i)).length:0;
- $('canvasFoot').innerHTML=trial?'<span class="trialText">跨页 '+across+' 项 · 移出 '+f.out.length+' 个 · 放回 '+f.into.length+' 个</span>'+btn('cancelTrial','撤回预览','text')+btn('keep','保留更改','primary'):
+ $('comparison').hidden=!trial;
+ for(const b of $('comparison').children)b.setAttribute('aria-pressed',String((b.dataset.do==='before')===(mode==='current')));
+ const locked=mode==='current';
+ $('canvasFoot').innerHTML=trial?(locked?'<span class="dockName">Dock</span>':btn('tweak','手动微调','text spice')):
   locked?btn('compare',P.folders(draft)?'展开文件夹':'返回编辑','tint'):
   changed()?btn('compare','对照原布局','text','id="compare"')+(demo?btn('review','查看变更','tint'):btn('apply',online?'应用到 iPhone':'等待连接','primary','id="apply" '+(online?'':'disabled'))):
   '<span class="dockName">Dock</span>';
@@ -226,33 +206,41 @@ function suggest(){
  if(!options.keep)next=rank(next,next.pages.map((_,i)=>i));
  return P.check(next,snap.items);
 }
-function updateThreshold(){
- const slider=$('days'),days=Number(slider.value);
+function updatePlan(){
+ const slider=$('days'),days=options.days;
  $('daysText').textContent=days;
  slider.style.setProperty('--fill',100*(days-1)/(slider.max-1)+'%');
+ $('threshold').hidden=!options.filter;
  const hint=$('daysHint');
- hint.hidden=!pref.usage||P.canFilter(pref.usage,days);
- hint.textContent=hint.hidden?'':'当前有 '+pref.usage.dates.length+' 天记录，暂不按天数移出 App。';
+ hint.hidden=P.canFilter(pref.usage,days);
+ hint.textContent=hint.hidden?'':'只有 '+pref.usage.dates.length+' 天记录，暂不移出 App。';
+ const home=P.flatten(snap.layout.pages[0]);
+ const add=trial.pages[0].filter(id=>scores[id]&&!home.includes(id));
+ $('newHome').innerHTML=add.length?'<div class="mini">'+add.slice(0,6).map(id=>
+  btn('detail',tile(id),'','data-id="'+esc(id)+'" aria-label="'+esc(snap.items[id].name)+'" title="'+esc(snap.items[id].name)+'"')
+ ).join('')+'<small>新进 '+add.length+' 个</small></div>':'';
+ const before=mode==='current',same=P.same(snap.layout,trial),offline=!demo&&!online;
+ const changes=diff(trial),out=changes.out.length,into=changes.into.length;
+ const summary=[out?'移入资源库 '+out+' 个':'',into?'放回桌面 '+into+' 个':''].filter(Boolean).join(' · ');
+ const note=before?'正在查看整理前的桌面':same?'桌面已符合当前规则':demo?'演示模式，只更新模拟桌面':offline?'重新连接 iPhone 后即可应用':'点下即写入 iPhone，写入后无法撤销';
+ $('sideFoot').innerHTML=(!same&&!before?btn('review',(summary||'查看变更')+svg('next',13),'text spice changes'):'')+
+  '<small>'+note+'</small>'+
+  (before?btn('after','查看整理后','primary'):btn('pear','梨一下！','primary','id="pear" '+(same||offline?'disabled':'')));
+ if(!before&&!same&&!offline&&!demo)$('pear').dataset.plan=JSON.stringify({action:'apply',base:snap.base,layout:trial});
 }
 function suggestionPanel(){
- const before=$('side').scrollTop,max=Math.max(P.policy().days,options.days,pref.usage?.dates.length||30);
- const current=P.flatten(draft.pages[0]),n=current.filter(i=>scores[i]).length;
- let proposed;
- try{proposed=trial||suggest();}catch{proposed=draft;}
- const add=P.flatten(proposed.pages[0]).filter(i=>scores[i]&&!current.includes(i));
- const count=add.length;
- const check=(k,title,detail='',disabled=false)=>'<label class="option"><input type="checkbox" data-option="'+k+'" '+(options[k]?'checked ':'')+(disabled?'disabled':'')+'><span>'+title+(detail?'<small>'+detail+'</small>':'')+'</span></label>';
- const top=add.slice(0,5).map(id=>'<button '+act('detail',id)+' title="'+esc(snap.items[id].name)+'">'+tile(id)+'</button>').join('');
- $('side').innerHTML='<div class="suggestions"><div class="card '+(trial?'lit':'')+'"><h3>优化首页</h3><p>'+(pref.usage?(count?'将 '+count+' 个更常用的 App 放到首页。':'首页已包含当前范围内最高频的 '+n+' 个 App。'):'导入使用记录后可按频率整理首页。')+'</p>'+
- (count?'<div class="mini">'+top+'</div><p class="names">'+add.slice(0,5).map(id=>esc(snap.items[id].name)).join('、')+(count>5?' 等':'')+'</p>':'')+
- '<button class="wide" data-do="rank" '+(!editable()||!pref.usage?'disabled':'')+'>仅重排首页现有 App</button></div>'+
- '<div class="card '+(trial?'lit':'')+'"><h3>按使用频率整理所有页面</h3><p>首页优先放高频 App，其他页按活跃天数筛选。保留 Dock、小组件和网页入口。</p>'+
- '<label class="option togglePlan"><input type="checkbox" id="preview" '+(trial?'checked':'')+'><span>在桌面上预览方案<small>确认应用之前，手机布局保持原样。</small></span></label>'+
- check('keep','尽量保留现有位置','同一页内保留图标的相对顺序')+check('include','从资源库补入常用 App','手动移出的 App 会留在资源库',!pref.usage)+
- '<div class="threshold"><label for="days">其他页至少活跃 <b id="daysText"></b> 天</label><input type="range" min="1" max="'+max+'" id="days" value="'+options.days+'" aria-describedby="daysHint" '+(pref.usage?'':'disabled')+'>'+
- '<small id="daysHint" aria-live="polite" hidden></small></div>'+
- (trial?'':btn('trial','预览整理效果','wide outline'))+'</div></div>';
- updateThreshold();
+ const before=$('side').scrollTop,max=Math.max(P.policy().days,options.days,pref.usage.dates.length);
+ const option=(k,title,detail)=>'<label class="option"><span>'+title+'<small>'+detail+'</small></span><input type="checkbox" role="switch" data-option="'+k+'" '+(options[k]?'checked':'')+'></label>';
+ const folders=P.folders(draft);
+ $('side').innerHTML='<div class="suggestions"><h3>常用 App 优先放首页</h3>'+
+  '<p>按 '+pref.usage.dates.length+' 天内的前台次数挑选。'+(folders?'展开 '+folders+' 个文件夹，':'')+'保留 Dock、小组件和网页入口。</p><div id="newHome"></div>'+
+  (stale()?'<div class="warn">统计超过 3 天未更新，请核对预览。</div>':'')+
+  option('keep','保留同页顺序','关闭后按使用频率从高到低排')+
+  option('include','从资源库补入常用 App','手动移出的 App 不会补回')+
+  option('filter','收起其他页的低频 App','移入资源库，仍可搜索和使用')+
+  '<div id="threshold"><label for="days">其他页至少活跃 <b id="daysText"></b> 天</label><input type="range" min="1" max="'+max+'" id="days" value="'+options.days+'" aria-describedby="daysHint">'+
+  '<small id="daysHint" aria-live="polite" hidden></small></div></div>';
+ updatePlan();
  $('side').scrollTop=before;
 }
 function render(){
@@ -267,15 +255,14 @@ function render(){
   $('stage').innerHTML='<div class="starter"><i>'+svg('phone',36)+'</i><h2>连接你的 iPhone</h2><p>插入数据线，解锁手机并信任这台 Mac。</p>'+btn('read','从 iPhone 读取','primary')+'</div>';return;
  }
  scores=P.stats(snap.items,pref.usage);
- const s=P.summary(layout(),snap.items,scores);
- const smart=panel==='suggest';
+ const smart=!!trial;
+ $('sideFoot').classList.toggle('planFoot',smart);
  $('smart').innerHTML=smart?svg('chart',17)+'使用频率':svg('spark',17)+'智能整理';
  $('smart').dataset.do=smart?'apps':'suggest';
  $('search').hidden=smart;
  $('sideHead').innerHTML=smart?'<h2>智能整理</h2><span class="flex"></span>'+btn('apps',svg('close',16),'round close','aria-label="关闭智能整理"'):
  '<h2>使用频率</h2><span class="flex"></span>'+btn('usage',(pref.usage?dates(pref.usage):'导入统计')+svg('down',13),'text','title="查看和更新统计"');
- $('sideFoot').innerHTML=smart?'':btn('usage',(pref.usage?(demo?'模拟记录':stale()?'更新统计':focusHint?'本机缓存':'最近记录')+' · '+esc(pref.usage.last.slice(5)):'导入使用记录'),'text')+'<span class="flex"></span>'+btn('breakdown',s.total?'覆盖 '+s.cover+'%':'逐页统计','text spice');
- $('sideFoot').hidden=smart;
+ if(!smart)$('sideFoot').innerHTML=btn('usage',(pref.usage?(demo?'模拟记录':stale()?'更新统计':focusHint?'本机缓存':'最近记录')+' · '+esc(pref.usage.last.slice(5)):'导入使用记录'),'text');
  renderStage();
  if(smart)suggestionPanel();else appList();
 }
@@ -380,11 +367,11 @@ function usageWindow(){
  modal('App 使用情况','<div class="box"><h3>'+(demo?'模拟使用记录':'已读取这台 iPhone 的使用记录')+'</h3><p>'+dates(u)+' · '+u.dates.length+' 天 · '+fmt(total)+' 次前台记录</p><div class="sub">最近记录 '+esc(u.last)+(focusHint?' · 来自本机缓存':'')+'</div></div>'+
  '<div class="card"><h3>桌面上的 '+ids.length+' 个 App</h3><div class="meter">'+buckets.map((n,i)=>n?'<span class="'+tiers[i]+'" style="flex:'+n+'"></span>':'').join('')+'</div>'+
  tags.map((name,i)=>'<div class="usageLine '+tiers[i]+'"><i></i>'+name+' <span class="flex">'+['超过一半天数有记录','超过一半的周有记录','统计期内有少量记录','未观察到前台记录'][i]+'</span><b>'+buckets[i]+'</b></div>').join('')+
- '</div><p>前台次数包括切回 App，不等于点击图标的次数。去掉首尾不完整日，按北京时间统计最多 30 天。网页和小组件不计入。</p><div class="end">'+btn('breakdown','逐页统计')+(demo?'':btn('stats','更新统计'))+btn('close','完成','primary')+'</div>');
+ '</div><p>前台次数包括切回 App，不等于点击图标的次数。去掉首尾不完整日，按北京时间统计最多 30 天。网页和小组件不计入。</p><div class="end">'+(demo?'':btn('stats','更新统计'))+btn('close','完成','primary')+'</div>');
 }
 function review(confirm=false){
- const f=diff(),l=layout(),s=P.summary(l,snap.items,scores);
- let body='<div class="box">'+s.pages+' 页 · '+s.apps+' 个 App · '+s.folders+' 个文件夹 · '+l.library.length+' 个 App 仅在资源库</div>';
+ const f=diff(),l=layout();
+ let body='';
  if(stale())body+='<div class="warn">使用记录超过 3 天未更新，请核对变更。</div>';
  body+='<div class="history">';
  for(const [name,list] of [['移入资源库',f.out],['放回桌面',f.into]])if(list.length)body+='<h3>'+name+' · '+list.length+'</h3><p>'+list.map(i=>esc(snap.items[i].name)).join('、')+'</p>';
@@ -392,14 +379,26 @@ function review(confirm=false){
  const moved=P.all(l).filter(i=>!f.into.includes(i)&&location(snap.layout,i)!==location(l,i));
  if(moved.length)body+='<h3>跨页移动 · '+moved.length+'</h3><p>'+moved.map(i=>esc(snap.items[i].name)+' → '+location(l,i)).join('、')+'</p>';
  if(!f.out.length&&!f.into.length&&!moved.length)body+='<p>'+(P.same(snap.layout,l)?'当前布局与读取时一致。':'图标顺序或文件夹结构有变化。')+'</p>';
- body+='</div><p>'+(demo?'仅演示桌面变化，刷新页面即可重置。':'只调整桌面位置，移到资源库的 App 仍然安装在手机上。写入后会重新读取布局核对。')+'</p><div class="end">'+btn('close','返回编辑')+(confirm?btn('confirm','继续','primary'):'')+'</div>';
+ body+='</div><p>'+(demo?'仅演示桌面变化，刷新页面即可重置。':'只调整桌面位置，移到资源库的 App 仍然安装在手机上。写入后会重新读取布局核对。')+'</p><div class="end">'+btn('close',trial?'返回预览':'返回编辑')+(confirm?btn('confirm','继续','primary'):'')+'</div>';
  modal('核对桌面变更',body);
 }
 function setPanel(name){
- panel=name;render();$('side').scrollTop=0;
+ if(name==='suggest'){
+  if(!pref.usage?.dates?.length){statsHelp();return;}
+  resetOptions();trial=suggest();mode='draft';$('query').value='';
+ }else if(trial){
+  trial=null;mode=P.folders(draft)?'current':'draft';resetOptions();
+ }
+ render();$('side').scrollTop=0;
 }
-function preview(){
- trial=suggest();mode='draft';render();
+async function applyLayout(plan,policy){
+ const payload={base:snap.base,layout:P.check(plan,snap.items)};
+ await during('正在整理并核对 iPhone 桌面…',async()=>{
+  try{
+   const data=await rpc('apply',payload);if(data.cancelled)return;
+   Object.assign(pref,policy);delete pref.custom;persist();configure(data);toast('已整理好，手机桌面核对完成。');
+  }catch(e){online=false;throw e;}
+ });
 }
 function sorting(){
  modal('排序与筛选','<div class="quick">'+Object.entries({count:'按前台次数',days:'按活跃天数',last:'按最近使用',name:'按 App 名称'}).map(([key,label])=>btn('sortBy',label+'<span class="flex"></span>'+(sort===key?svg('check',18):''),'','data-key="'+key+'"')).join('')+btn('tab','只看桌面低频 App','spice','data-tab="rare"')+'</div>');
@@ -408,22 +407,22 @@ function quick(){
  const tools=Object.entries({freq:'频率标记',numbers:'前台次数',actions:'常显移动按钮',swap:'拖动交换位置'});
  modal('更多操作','<div class="quick">'+(demo?'':btn('read',svg('refresh')+'从 iPhone 读取')+btn('stats',svg('chart')+'更新使用统计'))+
  btn('pins',svg('pin')+'固定项目　'+pref.pin.length)+btn('tray',svg('grid')+'暂存区　'+tray.size)+
- (P.folders(draft)?btn('unfold',svg('folder')+'展开所有文件夹'):'')+
+ (!trial&&P.folders(draft)?btn('unfold',svg('folder')+'展开所有文件夹'):'')+
+ (editable()&&pref.usage?btn('rank',svg('sort')+'仅按频率重排首页'):'')+
  tools.map(([key,label])=>btn(key,label+'<span class="flex"></span><i class="switch"></i>','','role="switch" aria-checked="'+view[key]+'"')).join('')+
  btn('help',svg('help')+'使用说明')+'</div>'+(view.freq?'<div class="legend">'+tags.map((t,i)=>'<span class="'+tiers[i]+'">'+t+'</span>').join('')+'</div>':''));
 }
-function resetTrial(){trial=null;mode=P.folders(draft)?'current':'draft';resetOptions();render();}
 async function run(el){
  if(busy)return;
  const {do:op,id,to,pos}=el.dataset;
  if(op==='close'){close();return;}
  if(op==='help'){
-  modal('使用梨梨 LiLi!','<h3>读取和排列</h3><p>用 USB 连接并解锁 iPhone。启动时读取当前布局。拖到图标上可交换位置，关闭「交换」后可插入排序。点图标查看详细记录，⌘Z 撤销编辑。</p><h3>按频率整理</h3><p>在「智能整理」中预览高频首页，选好后点「保留更改」。其他页面按活跃天数筛选。图钉可让低频 App 留在桌面，手动移出的 App 不会自动补回。</p><h3>暂存和资源库</h3><p>打开「使用频率」里的资源库，或点击图标查看详情，即可移出桌面。小组件和网页入口需留在桌面。</p><h3>写入手机</h3><p>仅「应用到 iPhone」会写入手机。确认前请核对变更，写入后不能用撤销键还原。iOS 可能改变手动留白、隐藏页和专注模式关联。</p><div class="end">'+btn('close','完成','primary')+'</div>');return;
+  modal('使用梨梨 LiLi!','<h3>读取和排列</h3><p>用 USB 连接并解锁 iPhone。启动时读取当前布局。拖到图标上可交换位置，关闭「交换」后可插入排序。点图标查看详细记录，⌘Z 撤销编辑。</p><h3>按频率整理</h3><p>打开「智能整理」即可预览。调整选项，切换「整理前」和「整理后」对照，确认后点「梨一下！」。其他页面按活跃天数筛选。图钉可让低频 App 留在桌面，手动移出的 App 不会自动补回。</p><h3>暂存和资源库</h3><p>打开「使用频率」里的资源库，或点击图标查看详情，即可移出桌面。小组件和网页入口需留在桌面。</p><h3>写入手机</h3><p>「梨一下！」直接应用预览。手动微调后，点「应用到 iPhone」并确认。确认前请核对变更，写入后不能用撤销键还原。iOS 可能改变手动留白、隐藏页和专注模式关联。</p><div class="end">'+btn('close','完成','primary')+'</div>');return;
  }
  if(op==='read'){if(demo){location.reload();return;}close();await during('正在读取 iPhone…',()=>readDevice());return;}
  if(!snap){toast('请先连接并读取 iPhone。');return;}
  if(Object.hasOwn(view,op)){view[op]=!view[op];prefs.display=view;persist();render();quick();return;}
- if(['toggle','pin','move','rank','trial','unfold','library','pins','dismiss','pinClear','confirm','reveal'].includes(op))close();
+ if(['toggle','pin','move','rank','unfold','library','pins','dismiss','pinClear','confirm','reveal'].includes(op))close();
  switch(op){
   case 'apps':case 'suggest':close();setPanel(op);break;
   case 'sortMenu':sorting();break;
@@ -433,17 +432,24 @@ async function run(el){
   case 'usage':usageWindow();break;
   case 'stats':statsHelp();break;
   case 'manual':case 'sync':await during('正在统计这台 iPhone 的使用情况…',async()=>{
-    try{if(await updateStats(op==='manual')){trial=null;resetOptions();toast('统计已更新，点击智能整理可重新排列。');}}catch(e){focusHint=e.message;statsHelp();}
+    try{if(await updateStats(op==='manual')){setPanel('apps');resetOptions();toast('统计已更新，点击智能整理可重新排列。');}}catch(e){focusHint=e.message;statsHelp();}
   });break;
   case 'reveal':await rpc('reveal',{tag:pref.tag||'',folder:pref.folder||''});break;
-  case 'breakdown':showUsage();break;
   case 'compare':if(P.folders(draft)){runOp('unfold');return;}mode=mode==='current'?'draft':'current';render();break;
   case 'unfold':commit({draft:P.recommend({items:snap.items,layout:draft},{pin:[],omit:[]})});break;
   case 'undo':replay(history,future);break;
   case 'redo':replay(future,history);break;
-  case 'trial':panel='suggest';preview();break;
-  case 'cancelTrial':resetTrial();break;
-  case 'keep':if(!trial)return;panel='apps';commit({draft:trial,days:options.days,include:options.include,keep:options.keep});toast(demo?'演示草稿仅在本页有效。':'已保留到草稿，手机布局未改变。');break;
+  case 'before':case 'after':
+   if(!trial)return;
+   mode=op==='before'?'current':'draft';renderStage();updatePlan();break;
+  case 'tweak':
+   if(!trial||mode==='current')return;
+   commit({draft:trial,...options});toast('可继续拖动微调，尚未写入手机。');break;
+  case 'pear':
+   if(!trial||mode==='current'||P.same(snap.layout,trial))return;
+   if(demo){commit({draft:trial,...options});toast('模拟桌面已整理，点击右上角可重置。');return;}
+   if(online)await applyLayout(trial,options);
+   break;
   case 'rank':if(editable()){const l=rank(draft);if(P.same(draft,l)){toast('首页已按次数排列');return;}commit({draft:l});}break;
   case 'tab':tab=el.dataset.tab;close();appList(true);break;
   case 'library':tab='lib';setPanel('apps');break;
@@ -471,38 +477,34 @@ async function run(el){
   case 'apply':if(online&&editable()&&changed())review(true);break;
   case 'confirm':{
    if(!online||!editable()||!changed())return;
-   const payload={base:snap.base,layout:P.check(draft,snap.items)};
-   await during('正在写入并回读核对，请保持手机连接…',async()=>{
-    try{
-     const data=await rpc('apply',payload);if(data.cancelled)return;
-     delete pref.custom;persist();configure(data);toast('手机桌面已更新并核对。');
-    }catch(e){online=false;throw e;}
-   });break;
+   await applyLayout(draft,{});break;
   }
  }
 }
 function runOp(op){run({dataset:{do:op}}).catch(problem);}
 document.addEventListener('click',e=>{
- const el=e.target.closest('[data-do]');if(el&&!el.disabled)run(el).catch(problem);
+ const el=e.target.closest('[data-do]');
+ if(!el||el.disabled||(!e.isTrusted&&el.dataset.do==='pear'))return;
+ run(el).catch(problem);
 });
 document.addEventListener('keydown',e=>{
  if(busy||$('modal').open)return;
+ if(trial&&e.key==='Escape'){setPanel('apps');return;}
  if(e.target.closest('input,select'))return;
  if(e.key==='Enter'&&e.target.matches('[role=button]')){e.preventDefault();e.target.click();}
  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();runOp(e.shiftKey?'redo':'undo');}
  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='f'){e.preventDefault();setPanel('apps');$('query').focus();}
 });
-$('query').oninput=()=>{if(!snap)return;if(query()){panel='apps';tab='all';}render();};
-$('side').oninput=e=>{if(e.target.id==='days')updateThreshold();};
-$('side').onchange=e=>{
+$('query').oninput=()=>{if(!snap||trial)return;if(query())tab='all';render();};
+$('side').oninput=e=>{
  const el=e.target;
+ if(!trial||busy||(!el.dataset.option&&el.id!=='days'))return;
+ const prev={...options};
  try{
-
-  if(el.id==='preview'){el.checked?preview():resetTrial();return;}
   if(el.id==='days')options.days=Number(el.value);
-  if(el.dataset.option)options[el.dataset.option]=el.checked;
-  preview();
- }catch(err){resetTrial();problem(err);}
+  else options[el.dataset.option]=el.checked;
+  trial=suggest();mode='draft';renderStage();updatePlan();
+ }catch(err){options=prev;render();problem(err);}
 };
 function leave(){document.querySelectorAll('.over').forEach(x=>x.classList.remove('over'));}
 document.addEventListener('dragstart',e=>{
@@ -515,7 +517,7 @@ document.addEventListener('dragover',e=>{
  const t=dropTarget(e);if(t){t.classList.add('over');e.dataTransfer.dropEffect='move';}
 });
 document.addEventListener('drop',e=>{
- e.preventDefault();const src=dragged;dragged=null;leave();if(!src)return;
+ e.preventDefault();const src=dragged;dragged=null;leave();if(!src||!editable())return;
  const t=dropTarget(e);if(!t||t.dataset.id===src)return;
  try{
   if(!view.swap&&t.dataset.id){
@@ -534,7 +536,17 @@ window.exercise=()=>{
  change(a,{id:b});if(P.same(original,draft))throw Error('换位失败');
  replay(history,future);if(!P.same(original,draft))throw Error('撤销失败');
  toggle(a);if(!draft.library.includes(a))throw Error('移出失败');replay(history,future);
- preview();P.check(trial,snap.items);resetTrial();usageWindow();close();setPanel('suggest');setPanel('apps');
+ if(pref.usage){
+  setPanel('suggest');P.check(trial,snap.items);
+  if(!$('pear')||layout()!==trial)throw Error('未显示整理预览');
+  $('comparison').firstElementChild.click();
+  if($('pear')||layout()!==snap.layout)throw Error('对照原桌面失败');
+  $('comparison').lastElementChild.click();
+  if(!$('pear')||layout()!==trial)throw Error('返回预览失败');
+  setPanel('apps');
+  if(trial||!P.same(original,draft))throw Error('预览改变了原草稿');
+ }
+ usageWindow();close();
  future=[];render();$('toast').className='';
 };
 async function start(){

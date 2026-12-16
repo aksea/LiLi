@@ -34,4 +34,4 @@ Copyright © 2026 aksea and LiLi! contributors. [GPL-3.0-or-later](../LICENSE)
 
 [lib/homescreen](../lib/homescreen) 选自 [homescreen-mcp](https://github.com/kats1123/homescreen-mcp/tree/1bf46f6304a3b7b04a07a86c63ce86b647b04e2f)，保留其 [MIT 许可](../lib/homescreen/LICENSE)。USB 通信使用 [pymobiledevice3](https://pypi.org/project/pymobiledevice3/11.77.5/)（GPL-3.0-or-later）。
 
-[依赖版本](../requirements.txt) · [第三方许可](../licenses.txt) · [v1.0.0 依赖源码](sources-v1.0.0.md)
+[依赖版本](../requirements.txt) · [第三方许可](../licenses.txt) · [v1.0.1 依赖源码](sources-v1.0.1.md)

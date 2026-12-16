@@ -2,7 +2,7 @@
 'use strict';
 const Plan = (() => {
   function policy(p = {}) {
-    return {days:Math.max(1,Math.min(p.days ?? 10,30)),include:p.include ?? true,keep:p.keep ?? true};
+    return {days:Math.max(1,Math.min(p.days ?? 10,30)),include:p.include ?? true,keep:p.keep ?? true,filter:p.filter ?? true};
   }
   const clone = a => JSON.parse(JSON.stringify(a));
   const canFilter = (usage,days) => (usage?.dates?.length ?? 0) >= days;
@@ -46,8 +46,8 @@ const Plan = (() => {
   }
   function recommend(snap, pref){
     const {layout:l,items}=snap, scores=stats(items,pref.usage);
-    const {days,include}=policy(pref);
-    const filterByDays=canFilter(pref.usage,days);
+    const {days,include,filter}=policy(pref);
+    const filterByDays=filter&&canFilter(pref.usage,days);
     const pin=new Set(pref.pin), omit=new Set(pref.omit);
     const dock=flatten(l.dock), on=all(l);
     if(dock.length>4)throw Error('Dock 含有文件夹，请先在 iPhone 上将其展开。');

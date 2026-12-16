@@ -180,6 +180,7 @@ private func runEngine(_ request: JSON, action: String) throws -> JSON {
     private var web: WKWebView!
     private let queue = DispatchQueue(label: "app.lili.local", qos: .userInitiated)
     private var engineBusy = false
+    private var previewClick: (plan: NSDictionary, time: TimeInterval)?
     private var writes = 0
     private var smokePath: URL?
     private var smokeStarted = false
@@ -212,6 +213,17 @@ private func runEngine(_ request: JSON, action: String) throws -> JSON {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "bridge")
+        // Only an actual click on the visible preview can approve that exact layout.
+        config.userContentController.addScriptMessageHandler(self, contentWorld: .defaultClient, name: "pearTap")
+        let preview = """
+        window.addEventListener('click', event => {
+            const button = event.target.closest('button#pear:enabled');
+            if (!event.isTrusted || !button?.dataset.plan || !button.getClientRects().length) return;
+            window.webkit.messageHandlers.pearTap.postMessage(JSON.parse(button.dataset.plan));
+        }, true);
+        """
+        config.userContentController.addUserScript(WKUserScript(source: preview, injectionTime: .atDocumentStart,
+                                                                forMainFrameOnly: true, in: .defaultClient))
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         web = WKWebView(frame: NSRect(origin: .zero, size: size), configuration: config)
         web.navigationDelegate = self
@@ -316,10 +328,21 @@ private func runEngine(_ request: JSON, action: String) throws -> JSON {
         if smokePath != nil && !readTest && ["read","apply","focus","save"].contains(action) {
             reply(["error": "离线测试"]); return
         }
+        if message.name == "pearTap" {
+            guard action == "apply", !engineBusy else { reply(["cancelled": true]); return }
+            previewClick = (req as NSDictionary, ProcessInfo.processInfo.systemUptime)
+            reply([:]); return
+        }
         let engine = engineActions.contains(action)
         if engine && engineBusy { reply(["error": "上一个整理操作尚未完成，请稍候。"]); return }
         if engine { engineBusy = true }
-        if action == "apply" && !confirm() { engineBusy = false; reply(["cancelled": true]); return }
+        if action == "apply" {
+            let approved = previewClick.map {
+                ProcessInfo.processInfo.systemUptime - $0.time < 1 && $0.plan.isEqual(req as NSDictionary)
+            } ?? false
+            previewClick = nil
+            if !approved && !confirm() { engineBusy = false; reply(["cancelled": true]); return }
+        }
         var folder: URL?
         if action == "focus" && (req["manual"] as? Bool == true) {
             guard let choice = pickFolder(req) else { reply(["cancelled": true]); return }
