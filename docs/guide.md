@@ -1,8 +1,8 @@
 # 梨梨 LiLi! 使用指南
 
-[下载梨梨 v1.0.2](https://github.com/aksea/LiLi/releases/download/v1.0.2/LiLi-v1.0.2-macOS-arm64.zip)，解压后将「梨梨」（`LiLi!.app`）拖入「应用程序」。
+[下载梨梨 v1.0.3](https://github.com/aksea/LiLi/releases/download/v1.0.3/LiLi-v1.0.3-macOS-arm64.zip)，解压后将「梨梨」（`LiLi!.app`）拖入「应用程序」。
 
-v1.0.2 未经 Apple 公证，首次打开如遇拦截，请参阅 [Apple 的说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)。
+v1.0.3 未经 Apple 公证，首次打开如遇拦截，请参阅 [Apple 的说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)。
 
 需要运行 macOS 13 或更高版本的 Apple 芯片 Mac，支持 4 × 6 的 iPhone 主屏幕。
 
