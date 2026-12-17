@@ -4,21 +4,15 @@
 const $=id=>document.getElementById(id), P=Plan;
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icons={
- more:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M7.5 12h.05m4.45 0h.05m4.45 0h.05',
- sort:'M4 7h3m4 0h9M4 17h9m4 0h3M11 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0m6 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
- phone:'M8 2h8q2 0 2 2v16q0 2-2 2H8q-2 0-2-2V4q0-2 2-2M10 19h4',
- arrange:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zm10 3h7m-3-3 3 3-3 3',
+  phone:'M8 2h8q2 0 2 2v16q0 2-2 2H8q-2 0-2-2V4q0-2 2-2M10 19h4',
   refresh:'M21 4v6h-6M3 20v-6h6M5 8a8 8 0 0 1 15-1l1 3M3 14l1 3a8 8 0 0 0 15-1',
-  chart:'M4 19V9M12 19V4M20 19v-6',diff:'M4 7h16l-4-4M20 17H4l4 4',down:'m6 9 6 6 6-6',up:'m6 15 6-6 6 6',
-  library:'M3 4v16M8 4v16M13 4l6 16M16 3l6 16',back:'M10 5 4 11l6 6M4 11h10q6 0 6 7',
-  help:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 5 2l-2 2v1M12 17v.1',
-  send:'M6 9V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-4M2 12h12m-4-4 4 4-4 4M11 19h2',
+  down:'m6 9 6 6 6-6',up:'m6 15 6-6 6 6',
+  back:'M10 5 4 11l6 6M4 11h10q6 0 6 7',
   undo:'M9 5 3 11l6 6M3 11h11q6 0 6 7',redo:'M15 5l6 6-6 6M21 11H10q-6 0-6 7',
-  search:'M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0m-2 6 6 6',plus:'M12 5v14M5 12h14',minus:'M5 12h14',
+  search:'M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0m-2 6 6 6',minus:'M5 12h14',
   pin:'m14 3 7 7-3 1-4 4v4l-9-9h4l4-4 1-3ZM3 21l6.5-6.5',close:'M5 5l14 14M5 19 19 5',
   next:'m9 5 7 7-7 7',prev:'m15 5-7 7 7 7',web:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2Q3 12 12 22Q21 12 12 2',
   grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
-  check:'M4 13l5 5L20 6', folder:'M2 6q0-2 2-2h6l2 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2Z'
 };
 const svg=(k,n=16)=>'<svg width="'+n+'" height="'+n+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" aria-hidden="true"><path d="'+icons[k]+'"/></svg>';
 const btn=(op,label,cls='',attrs='')=>'<button class="'+cls+'" data-do="'+op+'" '+attrs+'>'+label+'</button>';
@@ -35,27 +29,15 @@ const rpc=async(action,params={})=>{
   return res;
 };
 
-let snap,prefs={},pref,draft,online=false,reading=false,history=[],future=[],dragged,toastTimer,candidate=null,waiting=false,readHint='',busy=false;
-let mode='draft',tab='all',sort='count',trial=null,options={},tray=new Set();
+let snap,prefs={},pref,draft,online=false,reading=false,history=[],future=[],dragged,toastTimer,candidate=null,waiting=false,needsSource=false,readHint='',busy=false;
+let mode='draft',tab='all',trial=null,options={};
 const keepOnce=new Set();
-const view={freq:false,numbers:false,actions:false,swap:true};
 let scores={}, iconMemo=new Map();
-const shown=()=>snap;
 const layout=()=>mode==='current'?snap.layout:trial||draft;
 const editable=()=>mode==='draft'&&!trial;
 const changed=()=>snap&&draft&&!P.same(snap.layout,draft);
 const query=()=>$('query').value.trim().toLowerCase();
 const match=id=>!query()||(snap.items[id].name+' '+snap.items[id].bundle).toLowerCase().includes(query());
-const tags=['几乎每天','每周','偶尔','无记录'];
-const tiers=['daily','weekly','rare','never'];
-function grade(id){
- const s=scores[id];if(!s?.days)return 3;
- const n=pref.usage.dates.length;
- if(s.days>n/2)return 0;
- let weeks=0;
- for(let end=n;end>0;end-=7)if(s.data.slice(Math.max(0,end-7),end).some(v=>v>0))weeks++;
- return weeks>Math.ceil(n/7)/2?1:2;
-}
 const stale=()=>pref.usage&&Date.now()-Date.parse(pref.usage.last.replace(' ','T')+':00+08:00')>3*86400000;
 const knownIds=items=>Object.keys(items).filter(i=>items[i].kind==='app'&&items[i].bundle===i);
 function toast(msg,ms=3400){
@@ -83,7 +65,7 @@ function tile(id){
 }
 function loadIcons(){
   iconMemo.forEach(url=>URL.revokeObjectURL(url));iconMemo.clear();
-  for(const [id,b64] of Object.entries(shown().icons||{})){
+  for(const [id,b64] of Object.entries(snap.icons||{})){
     try{
       const bytes=Uint8Array.from(atob(b64),s=>s.charCodeAt(0));
       iconMemo.set(id,URL.createObjectURL(new Blob([bytes],{type:'image/png'})));
@@ -91,14 +73,14 @@ function loadIcons(){
   }
 }
 function diff(l=layout()){
-  const now=P.home(snap.layout,snap.items),next=P.home(l,shown().items);
+  const now=P.home(snap.layout,snap.items),next=P.home(l,snap.items);
   return {out:now.filter(id=>!next.includes(id)),into:next.filter(id=>!now.includes(id))};
 }
 function configure(data){
  snap=data.snapshot;if(!snap)return;
  prefs.byDevice??={};pref=prefs.byDevice[snap.device]??={};
  for(const k of ['pin','omit'])pref[k]=(pref[k]||[]).filter(i=>snap.items[i]?.kind==='app');
- mode='draft';history=[];future=[];trial=null;tray.clear();keepOnce.clear();candidate=null;waiting=false;
+ mode='draft';history=[];future=[];trial=null;keepOnce.clear();candidate=null;waiting=false;needsSource=false;
  draft=P.clone(snap.layout);
  if(pref.custom?.base===snap.base){
    try{draft=P.check(pref.custom.layout,snap.items);}catch{delete pref.custom;}
@@ -133,7 +115,7 @@ function widgetFace(id,it){
 
 function item(id,pos='',folderPosition=''){
  const folder=typeof id!=='string',it=folder?id:snap.items[id];
- const score=scores[id],level=score&&pref.usage?tiers[grade(id)]:'',allowed=editable()&&!folder;
+ const score=scores[id],allowed=editable()&&!folder;
  const title=it.name+(score&&pref.usage?' · '+fmt(score.count)+' 次 · '+score.days+' 天':'');
  const dim=!(folder?id.items.some(match):match(id));
  const klass=(dim?' dim':'')+(trial&&!folder&&mode==='draft'&&P.location(snap.layout,id)!==P.location(trial,id)?' changed':'');
@@ -145,8 +127,7 @@ function item(id,pos='',folderPosition=''){
  const face=folder?'<i class="tile folder">'+id.items.slice(0,9).map(tile).join('')+'</i>':tile(id);
  const lib=layout().library.includes(id),pin=pref.pin.includes(id);
  const buttons=allowed&&score&&it.bundle===id?control('toggle',lib?'back':'minus',lib?'放回桌面':'移至资源库','data-id="'+esc(id)+'"'):'';
- return '<div class="app '+level+klass+(lib?' offhome':'')+'" '+attrs+'><div class="face">'+face+buttons+
-  (score&&pref.usage?'<b class="num">'+fmt(score.count)+'</b>':'')+
+ return '<div class="app'+klass+(lib?' offhome':'')+'" '+attrs+'><div class="face">'+face+buttons+
   (pin?'<span class="fixed">'+svg('pin',11)+'</span>':'')+'</div><span class="appname">'+esc(it.name)+'</span></div>';
 }
 function pageCard(pg,n){
@@ -182,11 +163,8 @@ function rearrange(draw){
  });
 }
 function renderStage(){
- const l=layout(),usage=pref.usage;
- const classes=(view.freq&&usage?'frequency ':'')+(view.numbers?'numbers ':'')+(view.actions?'actions':'');
- $('stage').className=classes;
+ const l=layout();
  $('stage').innerHTML=l.pages.map(pageCard).join('');
- $('dock').className=classes;
  $('dock').innerHTML='<div class="dockGrid" data-to="dock">'+l.dock.map(i=>item(i)).join('')+'</div>';
  $('heading').textContent=trial?'整理预览':mode==='current'?'手机桌面':changed()?'编辑桌面':'我的桌面';
  $('comparison').hidden=!trial;
@@ -200,32 +178,26 @@ function renderStage(){
 }
 function appList(reset=false){
  const l=layout(),ids=knownIds(snap.items),library=new Set(l.library);
- const sets={all:ids,home:ids.filter(i=>!library.has(i)),lib:ids.filter(i=>library.has(i)),rare:ids.filter(i=>!library.has(i)&&grade(i)>=2)};
+ const sets={all:ids,home:ids.filter(i=>!library.has(i)),lib:ids.filter(i=>library.has(i))};
  const prev=$('items')?.scrollTop||0;
  const visible=sets[tab].filter(match).sort((a,b)=>{
-   const ca=scores[a],cb=scores[b],byName=snap.items[a].name.localeCompare(snap.items[b].name,'zh-Hans');
-   return sort==='name'?byName:(sort==='days'?cb.days-ca.days:sort==='last'?cb.last.localeCompare(ca.last):0)||cb.count-ca.count||cb.days-ca.days||byName;
+   return scores[b].count-scores[a].count||scores[b].days-scores[a].days||snap.items[a].name.localeCompare(snap.items[b].name,'zh-Hans');
  });
  const filters=Object.entries({all:'全部',home:'桌面',lib:'资源库'}).map(([k,name])=>btn('tab',name,tab===k?'active':'','data-tab="'+k+'" '+(k==='lib'?'data-to="library"':''))).join('');
- $('side').innerHTML='<div class="filters">'+filters+'<span class="flex"></span>'+(tab==='rare'?btn('tab','低频 ×','active','data-tab="all"'):'')+'</div><div id="items">'+
+ $('side').innerHTML='<div class="filters">'+filters+'</div><div id="items">'+
  visible.map(id=>{
-   const it=snap.items[id],s=scores[id],pin=pref.pin.includes(id),lib=library.has(id);
-   return '<div class="row" '+act('detail',id)+' role="button" tabindex="0" '+(editable()?'draggable="true"':'')+'>'+tile(id)+'<div class="flex"><strong>'+esc(it.name)+(pin?' '+svg('pin',12):'')+'</strong><small>'+P.location(l,id)+(pref.usage?' · '+s.days+' 天活跃':'')+'</small></div><span class="amount">'+(pref.usage?(s.count?fmt(s.count)+' <i>次</i>':'<i>无记录</i>'):'')+'</span>'+
-    (editable()?'<div class="rowControls">'+control('pin','pin',pin?'取消固定':'固定在桌面','data-id="'+esc(id)+'" aria-pressed="'+pin+'"',l.dock.includes(id))+control('toggle',lib?'plus':'minus',lib?'放回桌面':'移入资源库','data-id="'+esc(id)+'"')+'</div>':'')+'</div>';
+   const it=snap.items[id],s=scores[id],pin=pref.pin.includes(id);
+   return '<div class="row" '+act('detail',id)+' role="button" tabindex="0" '+(editable()?'draggable="true"':'')+'>'+tile(id)+'<div class="flex"><strong>'+esc(it.name)+(pin?' '+svg('pin',12):'')+'</strong><small>'+P.location(l,id)+(pref.usage?' · '+s.days+' 天活跃':'')+'</small></div><span class="amount">'+(pref.usage?(s.count?fmt(s.count)+' <i>次</i>':'<i>无记录</i>'):'')+'</span></div>';
  }).join('')+(visible.length?'':'<div class="empty">暂无匹配的 App</div>')+'</div>';
  $('items').scrollTop=reset?0:prev;
 }
-function rank(l,pages=[0]){
- const copy=P.clone(l);
- for(const i of pages){
-  const list=copy.pages[i].filter(id=>scores[id]).sort((a,b)=>scores[b].count-scores[a].count);
-  copy.pages[i]=copy.pages[i].map(id=>scores[id]?list.shift():id);
- }
- return copy;
-}
 function suggest(){
- let next=P.recommend({...snap,layout:draft},{...pref,...options,pin:[...pref.pin,...keepOnce]});
- if(!options.keep)next=rank(next,next.pages.map((_,i)=>i));
+ const next=P.recommend({...snap,layout:draft},{...pref,...options,pin:[...pref.pin,...keepOnce]});
+ if(!options.keep)for(const page of next.pages){
+   const apps=page.filter(id=>scores[id]).sort((a,b)=>scores[b].count-scores[a].count);
+   let index=0;
+   for(let i=0;i<page.length;i++)if(scores[page[i]])page[i]=apps[index++];
+ }
  return P.check(next,snap.items);
 }
 function updatePlan(){
@@ -287,7 +259,6 @@ function render(){
  $('sideFoot').classList.toggle('planFoot',smart);
  $('smart').hidden=smart;
  $('backToUsage').hidden=!smart;
- document.querySelector('header [data-do=quick]').hidden=smart;
  const retry=smart&&!demo&&!online;
  if(smart){
    $('device').innerHTML=demo?'示例桌面':online?'iPhone 已连接':'重新连接'+svg('refresh',14);
@@ -299,10 +270,12 @@ function render(){
  '<h2>使用频率</h2><span class="flex"></span>'+(pref.usage?'<small>'+esc(dates(pref.usage))+'</small>':'');
  if(!smart){
    $('sideFoot').replaceChildren();
-   if(!pref.usage&&!reading){
+   if(online&&!reading&&needsSource){
+     $('sideFoot').innerHTML='<small>沿用上次记录</small><span class="flex"></span>'+btn('manual','重新选择','text spice');
+   }else if(!pref.usage&&!reading){
      $('sideFoot').innerHTML=!online?'<small>连接 iPhone 后读取使用记录</small>':
-       waiting?'<small>等待同步更多使用记录</small>':
-       candidate?'<small>发现一份同步记录</small><span class="flex"></span>'+btn('bind','确认使用','tint'):
+       waiting?'<small>等待同步更多使用记录</small><span class="flex"></span>'+btn('manual','重新选择','text spice'):
+       candidate?'<small>发现同步记录</small><span class="flex"></span>'+btn('manual','选其他','text')+btn('bind','确认使用','tint'):
        '<small>还没有使用记录</small><span class="flex"></span>'+btn('manual','选择记录','tint');
    }
  }
@@ -351,11 +324,11 @@ function pinApp(id){
   }else{pin.add(id);commit({pin:[...pin],draft});}
   toast('已固定，低于活跃天数也会保留');
 }
-function pills(ids,op='detail',to=''){
-  return ids.map(i=>btn(op,tile(i)+esc(shown().items[i].name),'tiny','data-id="'+esc(i)+'" data-to="'+to+'"')).join('');
+function pills(ids){
+  return ids.map(i=>btn('detail',tile(i)+esc(snap.items[i].name),'tiny','data-id="'+esc(i)+'"')).join('');
 }
 function detail(id){
-  const it=shown().items[id],s=scores[id],l=layout(),lib=l.library.includes(id),pin=pref.pin.includes(id);
+  const it=snap.items[id],s=scores[id],l=layout(),lib=l.library.includes(id),pin=pref.pin.includes(id);
   let body='<div class="detail">'+tile(id)+'<div><h2>'+esc(it.name)+'</h2><p style="margin:4px 0">'+P.location(l,id)+' · '+({app:'App',webclip:'网页快捷方式',widget:'小组件'})[it.kind]+'</p></div></div>';
   if(s&&pref.usage){
     const u=pref.usage,m=Math.max(...s.data,1);
@@ -363,7 +336,7 @@ function detail(id){
   }else if(!s)body+='<p>整理时保留这个入口，不参与 App 活跃度筛选。</p>';
   if(editable()){
     const here=draft.pages.findIndex(pg=>pg.includes(id)),dock=draft.dock.includes(id),eligible=it.kind==='app'&&id===it.bundle;
-    body+='<div class="shelf">'+btn('saveIcon',tray.has(id)?'取消暂存':'加入暂存区','text','data-id="'+esc(id)+'"')+'</div><h3>移到</h3><div class="wrap">'+l.pages.map((p,i)=>btn('move','第 '+(i+1)+' 页','','data-id="'+esc(id)+'" data-to="'+i+'" '+(here===i?'disabled':''))).join('')+btn('move','新页面','','data-id="'+esc(id)+'" data-to="new"')+
+    body+='<h3>移到</h3><div class="wrap">'+l.pages.map((p,i)=>btn('move','第 '+(i+1)+' 页','','data-id="'+esc(id)+'" data-to="'+i+'" '+(here===i?'disabled':''))).join('')+btn('move','新页面','','data-id="'+esc(id)+'" data-to="new"')+
       (it.kind!=='widget'&&!dock&&l.dock.length<4?btn('move','Dock','','data-id="'+esc(id)+'" data-to="dock"'):'')+'</div>';
     if(!lib)body+='<p>页面放满时，可以直接把一个图标拖到另一个图标上交换位置。</p>';
     if(eligible)body+='<div class="end">'+(!dock?btn('pin',svg('pin')+(pin?'取消固定':'固定在桌面'),'','data-id="'+esc(id)+'"'):'')+
@@ -391,7 +364,7 @@ async function updateStats(action='sync'){
     throw e;
   }
   if(pref.usage&&usage.last<pref.usage.last)throw Error('已保留较新的使用记录。');
-  candidate=null;waiting=false;
+  candidate=null;waiting=false;needsSource=false;
   if(pref.tag!==r.tag||pref.folder!==r.folder||JSON.stringify(usage)!==JSON.stringify(pref.usage)){
     pref.tag=r.tag;pref.folder=r.folder;pref.usage=usage;delete pref.hint;
     persist();
@@ -407,6 +380,7 @@ async function readDevice(auto=false){
       await updateStats();
       if(!auto)toast('已更新桌面');
     }catch(e){
+      needsSource=!!pref.usage&&(!auto||stale());
       if(!auto)toast(pref.usage?'桌面已更新，使用频率沿用上次记录。':e.message);
     }
   }catch(e){
@@ -486,25 +460,10 @@ async function applyLayout(plan,policy){
   }catch(e){online=false;throw e;}
  });
 }
-function sorting(){
- modal('排序与筛选','<div class="quick">'+Object.entries({count:'按前台次数',days:'按活跃天数',last:'按最近使用',name:'按 App 名称'}).map(([key,label])=>btn('sortBy',label+'<span class="flex"></span>'+(sort===key?svg('check',18):''),'','data-key="'+key+'"')).join('')+btn('tab','只看桌面低频 App','spice','data-tab="rare"')+'</div>');
-}
-function quick(){
- const tools=Object.entries({freq:'频率标记',numbers:'前台次数',actions:'常显移动按钮',swap:'拖动交换位置'});
- modal('更多操作','<div class="quick">'+(demo||trial?'':btn('read',svg('refresh')+'从 iPhone 读取')+(online&&(pref.usage||waiting||candidate)?btn('manual',svg('chart')+'重新选择使用记录'):''))+
- btn('pins',svg('pin')+'固定项目　'+pref.pin.length)+btn('tray',svg('grid')+'暂存区　'+tray.size)+
- (!trial&&P.folders(draft)?btn('unfold',svg('folder')+'展开所有文件夹'):'')+
- (editable()&&pref.usage?btn('rank',svg('sort')+'仅按频率重排首页'):'')+
- tools.map(([key,label])=>btn(key,label+'<span class="flex"></span><i class="switch"></i>','','role="switch" aria-checked="'+view[key]+'"')).join('')+
- btn('help',svg('help')+'使用说明')+'</div>'+(view.freq?'<div class="legend">'+tags.map((t,i)=>'<span class="'+tiers[i]+'">'+t+'</span>').join('')+'</div>':''));
-}
 async function run(el){
  if(busy)return;
  const {do:op,id,to,pos}=el.dataset;
  if(op==='close'){close();return;}
- if(op==='help'){
-  modal('使用梨梨 LiLi!','<h3>读取和排列</h3><p>用 USB 连接并解锁 iPhone。启动时读取当前布局。拖到图标上可交换位置，关闭「交换」后可插入排序。点图标查看详细记录，⌘Z 撤销编辑。</p><h3>按频率整理</h3><p>点「梨一下！」即可预览。调整选项，切换「整理前」和「整理后」对照，确认后点「应用到 iPhone」。其他页面按活跃天数筛选。图钉可让低频 App 留在桌面，手动移出的 App 不会自动补回。</p><h3>暂存和资源库</h3><p>打开「使用频率」里的资源库，或点击图标查看详情，即可移出桌面。小组件和网页入口需留在桌面。</p><h3>写入手机</h3><p>只有点「应用到 iPhone」才会写入手机。请先核对变更，写入后不能用撤销键还原。iOS 可能改变手动留白、隐藏页和专注模式关联。</p><div class="end">'+btn('close','完成','primary')+'</div>');return;
- }
  if(op==='example'&&!snap){demo=true;const data=demoData();prefs=data.prefs;configure(data);return;}
  if(op==='read'){
    if(demo){location.reload();return;}
@@ -520,21 +479,18 @@ async function run(el){
    return;
  }
  if(!snap){toast('请先连接并读取 iPhone。');return;}
- if(Object.hasOwn(view,op)){view[op]=!view[op];prefs.display=view;persist();render();quick();return;}
- if(['toggle','pin','move','rank','unfold','library','pins','dismiss','pinClear','confirm'].includes(op))close();
+ if(['toggle','pin','move','confirm'].includes(op))close();
  switch(op){
   case 'apps':case 'suggest':close();setPanel(op);break;
-  case 'sortMenu':sorting();break;
-  case 'sortBy':sort=el.dataset.key;close();appList(true);break;
-
-  case 'quick':quick();break;
   case 'manual':case 'bind':
    if(!online||trial||(op==='bind'&&!candidate))return;
    await during('正在读取使用记录…',async()=>{
      try{await updateStats(op);}catch(e){candidate=null;toast(e.message);}
    });break;
-  case 'compare':if(P.folders(draft)){runOp('unfold');return;}mode=mode==='current'?'draft':'current';render();break;
-  case 'unfold':commit({draft:P.recommend({items:snap.items,layout:draft},{pin:[],omit:[]})});break;
+  case 'compare':
+   if(P.folders(draft))commit({draft:P.recommend({items:snap.items,layout:draft},{})});
+   else{mode=mode==='current'?'draft':'current';render();}
+   break;
   case 'undo':replay(history,future);break;
   case 'redo':replay(future,history);break;
   case 'before':case 'after':
@@ -548,9 +504,7 @@ async function run(el){
    if(demo){commit({draft:trial,...options});toast('示例桌面整理好了。');return;}
    if(online)await applyLayout(trial,options);
    break;
-  case 'rank':if(editable()){const l=rank(draft);if(P.same(draft,l)){toast('首页已按次数排列');return;}commit({draft:l});}break;
   case 'tab':tab=el.dataset.tab;close();appList(true);break;
-  case 'library':tab='lib';setPanel('apps');break;
 
   case 'detail':detail(id);break;
   case 'folder':{const [i,j]=pos.split(','),f=layout().pages[i][j];modal(f.name,'<div class="wrap">'+pills(f.items)+'</div>');break;}
@@ -559,18 +513,13 @@ async function run(el){
    if(!editable()||j<0||j>=l.pages.length)return;
    l.pages.splice(j,0,...l.pages.splice(i,1));commit({draft:l});break;
   }
-  case 'tray':modal('暂存区','<p>可以在图标详情中暂存项目，点击下方图标来选择新位置。</p><div class="wrap">'+pills([...tray])+'</div><div class="end">'+btn('dismiss','清空暂存','',tray.size?'':'disabled')+btn('close','完成','primary')+'</div>');break;
-  case 'dismiss':tray.clear();break;
-  case 'saveIcon':if(tray.has(id))tray.delete(id);else tray.add(id);close();toast('暂存区有 '+tray.size+' 项');break;
-  case 'move':change(id,{to});tray.delete(id);break;
+  case 'move':change(id,{to});break;
   case 'nudge':{
    const move=widgetMoves(id)[el.dataset.dir];if(!move||!editable())return;
    const l=P.clone(draft);l.pages[move.p]=move.next;commit({draft:l});break;
   }
   case 'toggle':toggle(id);break;
   case 'pin':pinApp(id);break;
-  case 'pins':modal('固定项目','<p>固定的 App 不受活跃天数限制。点开 App 可单独取消固定。</p><div class="wrap">'+(pills(pref.pin)||'暂无固定项目')+'</div><h3>手动移入资源库</h3><div class="wrap">'+(pills(pref.omit)||'暂无手动移出项目')+'</div><div class="end">'+(editable()?btn('pinClear','清空偏好','',pref.pin.length+pref.omit.length?'':'disabled'):'')+btn('close','完成','primary')+'</div>');break;
-  case 'pinClear':commit({pin:[],omit:[],draft});break;
   case 'review':if(trial)inspectPlan();else review(false);break;
   case 'apply':if(online&&editable()&&changed())review(true);break;
   case 'confirm':{
@@ -619,13 +568,7 @@ document.addEventListener('drop',e=>{
  e.preventDefault();const src=dragged;dragged=null;leave();if(!src||!editable())return;
  const t=dropTarget(e);if(!t||t.dataset.id===src)return;
  try{
-  if(!view.swap&&t.dataset.id){
-   const l=P.clone(draft),groups=[l.dock,...l.pages,l.library];
-   const from=groups.find(g=>g.includes(src)),dest=groups.find(g=>g.includes(t.dataset.id));
-   if(dest===l.library){change(src,{to:'library'});return;}
-   from.splice(from.indexOf(src),1);dest.splice(dest.indexOf(t.dataset.id),0,src);l.pages=l.pages.filter(p=>p.length);
-   commit({draft:P.check(l,snap.items),omit:pref.omit.filter(i=>i!==src)});
-  }else change(src,t.dataset);
+  change(src,t.dataset);
  }catch(err){toast(err.message);}
 });
 document.addEventListener('dragend',()=>{dragged=null;leave();});
@@ -649,16 +592,16 @@ window.exercise=()=>{
  future=[];render();$('toast').className='';
 };
 async function start(){
- document.querySelectorAll('[data-icon]').forEach(b=>b.insertAdjacentHTML('afterbegin',svg(b.dataset.icon,b.dataset.icon==='more'?25:20)));
+ document.querySelectorAll('[data-icon]').forEach(b=>b.insertAdjacentHTML('afterbegin',svg(b.dataset.icon,20)));
  $('searchIcon').innerHTML=svg('search',15);
  try{
   if(demo){
     const data=demoData();prefs=data.prefs;configure(data);return;
   }
-  prefs=await rpc('prefs');for(const k in view)if(typeof prefs.display?.[k]==='boolean')view[k]=prefs.display[k];
+  prefs=await rpc('prefs');
   configure(await rpc('load'));await during('正在读取 iPhone…',()=>readDevice(true));
   window.addEventListener('iphone-connected',()=>{
-    if(demo||busy||reading||trial||changed()||history.length||future.length||tray.size||dragged||$('modal').open)return;
+    if(demo||busy||reading||trial||changed()||history.length||future.length||dragged||$('modal').open)return;
     during('正在读取 iPhone…',()=>readDevice(true));
   });
  }catch(e){problem(e);}
