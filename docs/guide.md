@@ -1,8 +1,8 @@
 # 梨梨 LiLi! 使用指南
 
-[下载梨梨 v1.0.3](https://github.com/aksea/LiLi/releases/download/v1.0.3/LiLi-v1.0.3-macOS-arm64.zip)，解压后将「梨梨」（`LiLi!.app`）拖入「应用程序」。
+[下载梨梨 v1.0.4](https://github.com/aksea/LiLi/releases/download/v1.0.4/LiLi-v1.0.4-macOS-arm64.zip)，解压后将「梨梨」（`LiLi!.app`）拖入「应用程序」。
 
-v1.0.3 未经 Apple 公证，首次打开如遇拦截，请参阅 [Apple 的说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)。
+v1.0.4 未经 Apple 公证，首次打开如遇拦截，请参阅 [Apple 的说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)。
 
 需要运行 macOS 13 或更高版本的 Apple 芯片 Mac，支持 4 × 6 的 iPhone 主屏幕。
 
@@ -17,10 +17,11 @@ v1.0.3 未经 Apple 公证，首次打开如遇拦截，请参阅 [Apple 的说�
 
 ## 默认规则
 
-- 首页优先放前台次数最多的 App，尽量保留同页相对顺序。要按次数从高到低排列，关闭「保留同页顺序」。
-- 其他页保留至少活跃 10 天的 App 和手动固定项。关闭「收起其他页不常用的 App」可保留桌面上的所有 App。手动移入资源库的 App 不会自动补回。
+- 首页优先放经常用、最近也在用的 App。集中在一天内反复切换的影响会减小。使用习惯相近时，原本在首页的 App 优先留下。
+- 新图标先填空位，尽量不挪动其他图标。本次编辑中手动拖动的 App 会优先留在你选的页面。
+- 其他页保留至少活跃 10 天的 App 和手动固定项。关闭「收起不常用的 App」可保留桌面上的所有 App。开启「从资源库放回常用 App」后，梨梨会跳过你手动收起的 App。
 - 记录天数不足时，仍会优化首页，暂不按天数移出 App。记录补足后，下次整理自动恢复筛选。也可以手动调低天数。
-- 整理会展开文件夹，保留 Dock 和网页入口。小组件留在原页，可手动移动。移入资源库的 App 仍然安装在手机上。
+- 整理会展开文件夹，保留 Dock 和网页入口。小组件尽量留在原页，可手动移动。移入资源库的 App 仍然安装在手机上。
 
 ## 使用统计
 
@@ -28,10 +29,10 @@ v1.0.3 未经 Apple 公证，首次打开如遇拦截，请参阅 [Apple 的说�
 
 首次选择时，使用这台 iPhone 在 `~/Library/Biome/streams/restricted/App.InFocus/remote/` 下的单个记录文件夹。如果 Mac 限制读取，可选择保留原名的副本。需要重新授权时，点右上角的连接状态刷新。若未能更新，在使用频率列表下方点「重新选择」。
 
-布局、图标、草稿、偏好和每日统计保存在本机的 `~/Library/Application Support/LiLi!/`，升级时沿用原来的 `拾屏/` 或 `APPseat/` 目录。
+桌面布局、图标和编辑草稿仅在本次连接期间使用。拔线或退出梨梨后，下次连接会重新读取手机。整理偏好和每日使用统计保存在本机的 `~/Library/Application Support/LiLi!/`，升级时沿用原来的 `拾屏/` 或 `APPseat/` 目录。
 
 ## 离线演示
 
-第一次打开时，未连接 iPhone 也可以点「先试试示例桌面」。示例不会修改手机。
+未连接 iPhone 时可以点「先试试示例桌面」。示例不会修改手机。
 
 [下载源码](https://github.com/aksea/LiLi/archive/refs/heads/main.zip)，解压后用桌面浏览器打开 `ui/index.html`。演示使用模拟数据，刷新即可重置。

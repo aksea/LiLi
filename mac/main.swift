@@ -19,7 +19,7 @@ private let dataDir: URL = {
 }()
 private let remote = FileManager.default.homeDirectoryForCurrentUser
     .appendingPathComponent("Library/Biome/streams/restricted/App.InFocus/remote", isDirectory: true)
-private let engineActions: Set<String> = ["load", "read", "apply"]
+private let engineActions: Set<String> = ["read", "apply"]
 private let focusHint = "暂时无法读取，请重新选择使用记录。"
 
 private struct Problem: Error {
@@ -45,20 +45,40 @@ private func object(_ bytes: Data) throws -> JSON {
 }
 
 private func preferences(_ request: JSON, save: Bool) throws -> JSON {
+    let fm = FileManager.default
     let target = dataDir.appendingPathComponent("prefs.json")
+    var value: JSON
     if save {
-        guard let value = request["value"] as? JSON, JSONSerialization.isValidJSONObject(value) else {
-            throw Problem("设置内容应为有效对象。")
+        guard let settings = request["value"] as? JSON else { throw Problem("设置内容无效。") }
+        value = settings
+    } else {
+        // Discard only the obsolete files owned by the old layout engine.
+        for name in ["current.plist", "icons.json"] {
+            let file = dataDir.appendingPathComponent(name)
+            if fm.fileExists(atPath: file.path),
+               try fm.attributesOfItem(atPath: file.path)[.type] as? FileAttributeType == .typeRegular {
+                try fm.removeItem(at: file)
+            }
         }
-        try JSONSerialization.data(withJSONObject: value).write(to: target, options: .atomic)
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path)
-    } else if FileManager.default.fileExists(atPath: target.path) {
-        guard try target.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+        guard fm.fileExists(atPath: target.path) else { return [:] }
+        guard try fm.attributesOfItem(atPath: target.path)[.type] as? FileAttributeType == .typeRegular else {
             throw Problem("设置文件类型异常。")
         }
-        return try object(Data(contentsOf: target))
+        value = try object(Data(contentsOf: target))
     }
-    return [:]
+    var changed = false
+    if var profiles = value["byDevice"] as? [String: JSON] {
+        for device in profiles.keys where profiles[device]?["custom"] != nil {
+            profiles[device]?.removeValue(forKey: "custom")
+            changed = true
+        }
+        value["byDevice"] = profiles
+    }
+    if save || changed {
+        try JSONSerialization.data(withJSONObject: value).write(to: target, options: .atomic)
+        try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path)
+    }
+    return save ? [:] : value
 }
 
 private func folderTag(_ folder: URL) -> String? {
@@ -202,6 +222,9 @@ private func runEngine(_ request: JSON, action: String) throws -> JSON {
 
     private var usbPort: IONotificationPortRef?
     private var arrivals: io_iterator_t = 0
+    private var departures: io_iterator_t = 0
+    private var session = 0
+    private var currentBase: String?
     private var pendingRead: DispatchWorkItem?
 
     private func watchConnections() {
@@ -216,6 +239,12 @@ private func runEngine(_ request: JSON, action: String) throws -> JSON {
             app.drainConnections(iterator, notify: true)
         }, Unmanaged.passUnretained(self).toOpaque(), &arrivals)
         if result == KERN_SUCCESS { drainConnections(arrivals, notify: false) }
+        let removed = IOServiceAddMatchingNotification(port, kIOTerminatedNotification, match as CFDictionary, { context, iterator in
+            guard let context else { return }
+            let app = Unmanaged<LiLiApp>.fromOpaque(context).takeUnretainedValue()
+            app.drainConnections(iterator, notify: true)
+        }, Unmanaged.passUnretained(self).toOpaque(), &departures)
+        if removed == KERN_SUCCESS { drainConnections(departures, notify: false) }
     }
 
     private func drainConnections(_ iterator: io_iterator_t, notify: Bool) {
@@ -228,6 +257,13 @@ private func runEngine(_ request: JSON, action: String) throws -> JSON {
         }
         guard notify && found else { return }
         pendingRead?.cancel()
+        if iterator == departures {
+            session += 1
+            currentBase = nil
+            previewClick = nil
+            web.evaluateJavaScript("window.dispatchEvent(new Event('iphone-disconnected'))")
+            return
+        }
         let read = DispatchWorkItem { [weak self] in
             self?.web.evaluateJavaScript("window.dispatchEvent(new Event('iphone-connected'))")
         }
@@ -238,6 +274,7 @@ private func runEngine(_ request: JSON, action: String) throws -> JSON {
     func applicationWillTerminate(_ notification: Notification) {
         pendingRead?.cancel()
         if arrivals != 0 { IOObjectRelease(arrivals) }
+        if departures != 0 { IOObjectRelease(departures) }
         if let usbPort { IONotificationPortDestroy(usbPort) }
     }
 
@@ -379,9 +416,16 @@ private func runEngine(_ request: JSON, action: String) throws -> JSON {
         }
         let readTest = CommandLine.arguments.contains("--connected") &&
             (action == "read" || (action == "focus" && req["manual"] as? Bool == false))
+        if smokePath != nil && !readTest && action == "prefs" { reply([:]); return }
         if smokePath != nil && !readTest && ["read","apply","focus","save"].contains(action) {
             reply(["error": "离线测试"]); return
         }
+        if action == "apply" {
+            guard let currentBase, req["base"] as? String == currentBase else {
+                reply(["error": "请重新读取当前 iPhone 的桌面。"]); return
+            }
+        }
+        let connection = session
         if message.name == "pearTap" {
             guard action == "apply", !engineBusy else { reply(["cancelled": true]); return }
             previewClick = (req as NSDictionary, ProcessInfo.processInfo.systemUptime)
@@ -396,6 +440,13 @@ private func runEngine(_ request: JSON, action: String) throws -> JSON {
             } ?? false
             previewClick = nil
             if !approved && !confirm() { engineBusy = false; reply(["cancelled": true]); return }
+        }
+        if engine {
+            guard session == connection else {
+                engineBusy = false; reply(["error": "iPhone 已断开。"]); return
+            }
+            currentBase = nil
+            previewClick = nil
         }
         var folder: URL?
         if action == "focus" && (req["manual"] as? Bool == true) {
@@ -413,7 +464,7 @@ private func runEngine(_ request: JSON, action: String) throws -> JSON {
             do {
                 if action != "focus" { try prepareDirectory() }
                 switch action {
-                case "load","read","apply": result = try runEngine(req, action: action)
+                case "read","apply": result = try runEngine(req, action: action)
                 case "prefs","save": result = try preferences(req, save: action == "save")
                 case "focus": result = try focusFiles(req, chosen: selected)
                 case "show": result = [:]
@@ -429,6 +480,12 @@ private func runEngine(_ request: JSON, action: String) throws -> JSON {
                         ProcessInfo.processInfo.endActivity(activity)
                         self.activity = nil
                     }
+                }
+                if engine {
+                    guard connection == self.session else {
+                        reply(["error": "iPhone 已断开。"]); return
+                    }
+                    self.currentBase = (result["snapshot"] as? JSON)?["base"] as? String
                 }
                 if action == "show" && result["error"] == nil && !NSWorkspace.shared.open(dataDir) {
                     reply(["error": "无法在访达中打开数据文件夹。"]); return

@@ -15,7 +15,6 @@ from pathlib import Path
 import plistlib
 import re
 import sys
-import tempfile
 
 from homescreen.device import library_from_installed, to_root_archive
 from homescreen.model import Layout, Grid, is_widget, widget_apps
@@ -135,67 +134,21 @@ class Frame:
                     created=self.raw["created"], layout=self.ui, items=self.items,
                     icons={b: icons[b] for b in {x["bundle"] for x in self.items.values()} if b in icons})
 
-def write_file(path, data):
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
-        f = Path(tmp.name)
+
+@contextmanager
+def operation_lock(root):
+    # Keep the interprocess lock independent of the in-memory phone snapshot.
+    root = Path(root)
+    require(not root.is_symlink(), "数据目录不能是符号链接。")
+    root.mkdir(exist_ok=True, parents=True, mode=0o700)
+    root.chmod(0o700)
+    fd = os.open(root / ".lock", os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, mode=0o600)
+    with os.fdopen(fd, "a") as f:
         try:
-            os.fchmod(tmp.fileno(), 0o600)
-            tmp.write(data)
-            tmp.flush()
-            os.fsync(tmp.fileno())
-            require(f.read_bytes() == data, "保存校验未通过，请检查可用空间。")
-            os.replace(f, path)
-        finally:
-            f.unlink(missing_ok=True)
-
-
-def read_frame(path):
-    require(not path.is_symlink() and path.is_file(), "找不到本机桌面缓存。")
-    try:
-        raw = plistlib.loads(path.read_bytes())
-        require(sha(plist(raw["content"])) == raw["sha256"], "本机布局校验未通过，已停止。")
-        return Frame(raw["content"])
-    except (ValueError, TypeError, KeyError, plistlib.InvalidFileException):
-        raise Stop("桌面缓存损坏，请重新读取手机。") from None
-
-
-def save_frame(path, raw):
-    checksum = sha(plist(raw))
-    write_file(path, plist(dict(content=raw, sha256=checksum)))
-    saved = read_frame(path)
-    require(saved.raw == raw, "布局保存后校验失败。")
-    return saved
-
-
-class Store:
-    def __init__(self, root):
-        self.root = Path(root)
-        require(not self.root.is_symlink(), "数据目录不能是符号链接。")
-        self.root.mkdir(exist_ok=True, parents=True, mode=0o700)
-        self.root.chmod(0o700)
-        self.cache = self.root / "current.plist"
-        self.icons = self.root / "icons.json"
-
-    @contextmanager
-    def lock(self):
-        fd = os.open(self.root / ".lock", os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, mode=0o600)
-        with os.fdopen(fd, "a") as f:
-            try:
-                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                raise Stop("有其他操作正在进行，请稍后再试。") from None
-            yield
-
-    def get_icons(self):
-        if self.icons.exists():
-            require(not self.icons.is_symlink(), "图标缓存位置不正确。")
-            self.icons.chmod(0o600)
-            return json.loads(self.icons.read_bytes())
-        return {}
-
-    def load(self):
-        snap = read_frame(self.cache).snapshot(self.get_icons()) if self.cache.exists() else None
-        return dict(snapshot=snap)
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Stop("有其他操作正在进行，请稍后再试。") from None
+        yield
 
 
 class USB:
@@ -233,13 +186,11 @@ class USB:
                           os=info["ProductVersion"], created=now(),
                           installed_sha256=sha(json.dumps(sorted(inventory)).encode())))
 
-    async def cache_icons(self, store, frame):
-        icons = store.get_icons()
-        missing = sorted({x["bundle"] for x in frame.items.values() if x["kind"] in ("app","webclip")} - icons.keys())
-        if not missing:
-            return
+    async def read_icons(self, frame):
+        icons = {}
+        bundles = {x["bundle"] for x in frame.items.values() if x["kind"] in ("app", "webclip")}
         async with self.board() as board:
-            for b in missing:
+            for b in sorted(bundles):
                 try:
                     png = await asyncio.wait_for(board.get_icon_pngdata(b), timeout=2)
                 except (TimeoutError, ConnectionError):
@@ -248,7 +199,7 @@ class USB:
                     continue
                 if png and png.startswith(b"\x89PNG\r\n\x1a\n"):
                     icons[b] = base64.b64encode(png).decode("ascii")
-        write_file(store.icons, json.dumps(icons, separators=(",", ":")).encode())
+        return icons
 
     async def write(self, doc):
         async with self.board() as board:
@@ -335,7 +286,7 @@ def archive(target, installed):
     return doc
 
 
-async def apply(store, req, usb, live):
+async def apply(req, usb, live):
     target = flat_target(live, req["layout"])
     validate(live, target, usb.installed)
     doc = archive(target, usb.installed)
@@ -354,40 +305,29 @@ async def apply(store, req, usb, live):
     except Exception:
         raise Stop("已尝试写入，但未能回读。请重新连接并读取手机，勿重复写入。") from None
     if actual.signature(postwrite=True) != target.signature(postwrite=True):
-        if actual.device == live.device:
-            with suppress(Exception):
-                save_frame(store.cache, actual.raw)
         raise Stop("回读与方案不一致，请重新读取手机并核对，未自动重试。")
     return actual
 
 
-async def dispatch(store, req, phone=None):
+async def dispatch(req, phone=None):
     action = req.get("action")
-    if action == "load":
-        return store.load()
     require(action in ("read", "apply"), "未知的操作。")
     if action == "apply":
         require(set(req) == {"action", "base", "layout"}, "写入请求格式不正确，请重新生成桌面草稿。")
-        require(store.cache.exists(), "请先读取当前手机桌面。")
-        cached = read_frame(store.cache)
-        require(cached.base == req.get("base"), "桌面预览已经过期，请重新读取手机。")
+        require(isinstance(req["base"], str) and re.fullmatch("[0-9a-f]{64}", req["base"]),
+                "请先读取当前手机桌面。")
     usb = phone if phone is not None else USB()
     try:
         await asyncio.wait_for(usb.connect(), 25)
         live = await asyncio.wait_for(usb.read(), 35)
         if action == "read":
-            await asyncio.wait_for(usb.cache_icons(store, live), 80)
-        else:
-            require(live.device == cached.device, "连接的 iPhone 与预览不符。")
-            require(live.base == cached.base, "手机布局、系统版本或安装清单已变化，请重新读取。")
-            live = await apply(store, req, usb, live)
-        try:
-            save_frame(store.cache, live.raw)
-            return store.load()
-        except Exception:
-            if action == "apply":
-                raise Stop("手机布局已核对，但本地缓存更新失败。请检查磁盘空间，重新读取手机。") from None
-            raise
+            icons = await asyncio.wait_for(usb.read_icons(live), 80)
+            return dict(snapshot=live.snapshot(icons))
+
+        # The session fingerprint includes device, OS, installed apps and the entire visible layout.
+        require(live.base == req["base"], "设备、布局、系统版本或安装清单已变化，请重新读取。")
+        actual = await apply(req, usb, live)
+        return dict(snapshot=actual.snapshot({}))
     finally:
         with suppress(Exception):
             await asyncio.wait_for(usb.close(), 3)
@@ -399,9 +339,8 @@ def main():
         with redirect_stdout(sys.stderr):
             req = json.load(sys.stdin)
             require(isinstance(req, dict), "请求格式不正确。")
-            store = Store(sys.argv[1])
-            with store.lock():
-                resp = asyncio.run(dispatch(store, req))
+            with operation_lock(sys.argv[1]):
+                resp = asyncio.run(dispatch(req))
     except Stop as exc:
         resp = {"error": str(exc)}
     except TimeoutError:
@@ -409,7 +348,7 @@ def main():
     except PermissionError:
         resp = {"error": "无法访问本地文件，请检查梨梨的数据目录权限。"}
     except Exception:
-        resp = {"error": "读取失败，请检查本地文件和 USB 连接，解锁 iPhone 并信任此 Mac。"}
+        resp = {"error": "读取失败，请检查 USB 连接，解锁 iPhone 并信任此 Mac。"}
     print(json.dumps(resp, ensure_ascii=False, separators=(",", ":")))
 
 

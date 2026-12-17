@@ -57,6 +57,8 @@ class Simulated:
     def __init__(self, frame):
         self.current = self.after = frame
         self.writes = []
+        self.icons = {"app.1": "test-png", "webclip.1": "test-clip"}
+        self.icon_reads = 0
         self.reads = self.connections = 0
         self.installed = {x["bundle"] for x in frame.items.values() if x["kind"] == "app"} | {e.PREVIEW}
         self.lost_response = False
@@ -69,8 +71,9 @@ class Simulated:
     async def close(self):
         pass
 
-    async def cache_icons(self, store, frame):
-        pass
+    async def read_icons(self, frame):
+        self.icon_reads += 1
+        return self.icons.copy()
 
     async def read(self):
         self.reads += 1
@@ -89,19 +92,19 @@ class Simulated:
 
 class TestEngine(unittest.TestCase):
     def setUp(self):
-        tmp = TemporaryDirectory(dir=ROOT)
+        tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.store = e.Store(Path(tmp.name) / "data")
+        self.root = Path(tmp.name) / "data"
         self.new = fixture()
-        e.save_frame(self.store.cache, self.new.raw)
         self.usb = Simulated(self.new)
         self.flat = flattened(self.new)
 
     def call(self, action, **extra):
         req = dict(action=action, **extra)
-        req.setdefault("base", self.new.base)
-        with patch.object(e.asyncio, "sleep", AsyncMock()):
-            return asyncio.run(e.dispatch(self.store, req, self.usb))
+        if action == "apply":
+            req.setdefault("base", self.new.base)
+        with e.operation_lock(self.root), patch.object(e.asyncio, "sleep", AsyncMock()):
+            return asyncio.run(e.dispatch(req, self.usb))
 
     def test_widget_labels_follow_device(self):
         raw = copy.deepcopy(self.new.raw)
@@ -116,22 +119,36 @@ class TestEngine(unittest.TestCase):
         widget["displayName"] = "组件标题"
         self.assertEqual(e.Frame(raw).items["widget:single"]["name"], "组件标题")
 
-    def test_offline_load_and_cli(self):
-        self.assertEqual(self.call("load"), {"snapshot": self.new.snapshot({})})
-        folder = self.new.ui["pages"][0][-1]
-        self.assertEqual(folder, {"name": "工具", "items": ["app.5", "webclip.1", "app.6"]})
-        self.assertNotIn("example.invalid", json.dumps(self.call("load")))
-        self.store.cache.unlink()
-        p = subprocess.run([sys.executable, "-B", str(ROOT/"engine.py"), str(self.store.root)],
-                           input='{"action":"load"}', capture_output=True, text=True, check=True)
-        self.assertEqual(json.loads(p.stdout), {"snapshot": None})
-        with self.assertRaises(e.Stop):
-            self.call("apply", layout=self.flat)
+    def test_read_fresh_icons_and_apply_returns_none(self):
+        first = self.call("read")["snapshot"]
+        self.assertEqual(first["icons"], self.usb.icons)
+        self.assertEqual(first["layout"]["pages"][0][-1],
+                         {"name": "工具", "items": ["app.5", "webclip.1", "app.6"]})
+        self.assertNotIn("example.invalid", json.dumps(first))
+        self.usb.icons = {"app.2": "changed"}
+        second = self.call("read")["snapshot"]
+        self.assertEqual(second["icons"], self.usb.icons)
+        self.usb.after = e.flat_target(self.new, self.flat)
+        result = self.call("apply", base=second["base"], layout=self.flat)
+        self.assertEqual(result, {"snapshot": self.usb.after.snapshot({})})
+        self.assertEqual(self.usb.icon_reads, 2)
+        self.assertEqual({p.name for p in self.root.iterdir()}, {".lock"})
+        lock = self.root / ".lock"
+        self.assertEqual(lock.stat().st_size, 0)
+        self.assertEqual(stat.S_IMODE(lock.stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(self.root.stat().st_mode), 0o700)
+
+    def test_cli_offline_and_lock(self):
+        p = subprocess.run([sys.executable, "-B", str(ROOT/"engine.py"), str(self.root)],
+                           input='{"action":"offline-probe"}', capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(p.stdout), {"error": "未知的操作。"})
+        with e.operation_lock(self.root), self.assertRaisesRegex(e.Stop, "有其他操作"):
+            self.call("read")
         self.assertEqual(self.usb.connections, 0)
-        self.assertEqual({x.name for x in self.store.root.iterdir()}, {".lock"})
+        self.assertEqual({x.name for x in self.root.iterdir()}, {".lock"})
 
     def test_reject_legacy_actions_before_connection(self):
-        for action in ("backup", "preview", "restore", "seed"):
+        for action in ("load", "backup", "preview", "restore", "seed"):
             with self.subTest(action=action), self.assertRaises(e.Stop):
                 self.call(action, id="a" * 32)
         for extra in ({}, {"layout": self.flat}):
@@ -140,37 +157,28 @@ class TestEngine(unittest.TestCase):
         self.assertEqual(self.usb.connections, 0)
         self.assertFalse(self.usb.writes)
 
-    def test_history_untouched(self):
-        history = self.store.root / "backups"
-        history.mkdir(mode=0o750)
-        old = history / ("a" * 32 + ".plist")
-        old.write_bytes(b"unchanged")
-        previous = history.stat().st_mode, history.stat().st_mtime_ns, old.stat().st_mtime_ns
+    def test_never_access_legacy_data(self):
+        self.root.mkdir()
+        files = [self.root / name for name in ("current.plist", "icons.json", "backups/fixture.plist")]
+        files[-1].parent.mkdir()
+        for p in files:
+            p.write_bytes(b"private")
+        before = {p: p.stat().st_mtime_ns for p in files}
 
         def guard(function):
             def guarded(path, *args, **kwargs):
-                if path.is_relative_to(history):
-                    raise AssertionError("accessed history")
+                if path != self.root and path.is_relative_to(self.root):
+                    raise AssertionError("accessed old data")
                 return function(path, *args, **kwargs)
             return guarded
 
         self.usb.after = e.flat_target(self.new, self.flat)
         with patch.multiple(Path, **{k: guard(getattr(Path, k)) for k in
                                     ("open", "stat", "glob", "mkdir", "chmod", "iterdir")}):
-            self.store = e.Store(self.store.root)
-            for result in (self.call("load"), self.call("read"), self.call("apply", layout=self.flat)):
-                self.assertEqual(set(result), {"snapshot"})
-        self.assertEqual(list(history.iterdir()), [old])
-        self.assertEqual(previous, (history.stat().st_mode, history.stat().st_mtime_ns, old.stat().st_mtime_ns))
-        self.assertEqual(old.read_bytes(), b"unchanged")
-
-    def test_cached_icons_and_privacy(self):
-        self.store.icons.write_text(json.dumps({"app.1": "xx", "missing": "yy"}))
-        snap = self.call("read")["snapshot"]
-        self.assertEqual(snap["icons"], {"app.1": "xx"})
-        self.assertEqual(self.usb.writes, [])
-        for p in [self.store.root, *self.store.root.rglob("*")]:
-            self.assertEqual(stat.S_IMODE(p.stat().st_mode), 0o700 if p.is_dir() else 0o600)
+            self.assertEqual(self.call("read")["snapshot"]["icons"], self.usb.icons)
+            self.assertEqual(self.call("apply", layout=self.flat)["snapshot"]["icons"], {})
+        self.assertEqual(before, {p: p.stat().st_mtime_ns for p in files})
+        self.assertTrue(all(p.read_bytes() == b"private" for p in files))
 
     def test_usb_filters_and_icons(self):
         usb = e.USB()
@@ -202,27 +210,16 @@ class TestEngine(unittest.TestCase):
             asyncio.run(usb.connect())
             self.assertEqual(create.await_args.kwargs["connection_type"], "USB")
             self.assertEqual(usb.device, e.sha(phone.serial.encode())[:20])
-            cached = {i["bundle"]: "cached" for i in self.new.items.values() if i["kind"] in ("app","webclip")}
-            missing = next(iter(cached))
-            del cached[missing]
-            self.store.icons.write_text(json.dumps(cached))
-            asyncio.run(usb.cache_icons(self.store, self.new))
-            asyncio.run(usb.cache_icons(self.store, self.new))
-            board.get_icon_pngdata.assert_awaited_once_with(missing)
-            self.assertEqual(self.store.get_icons(), {**cached, missing: base64.b64encode(png).decode()})
+            bundles = {i["bundle"] for i in self.new.items.values() if i["kind"] in ("app", "webclip")}
+            for n in (1, 2):
+                icons = asyncio.run(usb.read_icons(self.new))
+                self.assertEqual(icons, {b: base64.b64encode(png).decode() for b in bundles})
+                self.assertEqual(board.get_icon_pngdata.await_count, n * len(bundles))
             asyncio.run(usb.close())
 
     def test_flatten_preserves_aliases_webclips_and_widgets(self):
         self.usb.after = e.flat_target(self.new, self.flat)
-        before = []
-        self.usb.on_write = lambda: before.append({p.name for p in self.store.root.iterdir()})
-        with patch.object(e, "write_file", wraps=e.write_file) as write:
-            result = self.call("apply", layout=self.flat)
-            write.assert_called_once()
-            self.assertEqual(write.call_args.args[0], self.store.cache)
-        self.assertEqual(before, [{"current.plist"}])
-        self.assertEqual({p.name for p in self.store.root.iterdir()}, {"current.plist"})
-        self.assertEqual(result, self.store.load())
+        result = self.call("apply", layout=self.flat)
         self.assertEqual(result, {"snapshot": self.usb.after.snapshot({})})
         self.assertEqual(len(self.usb.writes), 1)
         doc = self.usb.writes[0]
@@ -287,7 +284,7 @@ class TestEngine(unittest.TestCase):
         with self.assertRaisesRegex(e.Stop, "回读"):
             self.call("apply", layout=self.flat)
         self.assertEqual(len(self.usb.writes), 1)
-        self.assertEqual(self.store.load()["snapshot"]["base"], self.usb.after.base)
+        self.assertEqual({p.name for p in self.root.iterdir()}, {".lock"})
 
     def test_noop_and_readback_failure(self):
         self.usb.current = e.flat_target(self.new, self.flat)
@@ -300,13 +297,28 @@ class TestEngine(unittest.TestCase):
             self.call("apply", layout=self.flat, base=base)
         self.assertEqual(len(self.usb.writes), 1)
 
-    def test_corrupted_cache(self):
-        data = plistlib.loads(self.store.cache.read_bytes())
-        data["content"]["state"].pop()
-        self.store.cache.write_bytes(e.plist(data))
-        with self.assertRaisesRegex(e.Stop, "校验"):
-            self.call("apply", layout=self.flat)
+    def test_invalid_base_or_extra_fields_rejected_offline(self):
+        for base in (None, 123, "a" * 63, "z" * 64):
+            with self.assertRaises(e.Stop):
+                self.call("apply", base=base, layout=self.flat)
+        with self.assertRaises(e.Stop):
+            self.call("apply", layout=self.flat, device=self.new.device)
         self.assertEqual(self.usb.connections, 0)
+
+    def test_wrong_phone_same_layout_rejected_both_checks(self):
+        other = e.Frame(dict(self.new.raw, device="2" * 20))
+        self.assertEqual(other.ui, self.new.ui)
+        self.assertNotEqual(other.base, self.new.base)
+        base = self.call("read")["snapshot"]["base"]
+        self.usb = Simulated(other)
+        with self.assertRaisesRegex(e.Stop, "设备"):
+            self.call("apply", base=base, layout=self.flat)
+        self.assertFalse(self.usb.writes)
+        self.usb = Simulated(self.new)
+        self.usb.changed = other
+        with self.assertRaisesRegex(e.Stop, "写入前"):
+            self.call("apply", base=base, layout=self.flat)
+        self.assertFalse(self.usb.writes)
 
 
 if __name__ == "__main__":

@@ -12,14 +12,9 @@
 </head>
 <body>
 <header>
-  <div class="brand"><img src="icon.png" alt="" width="40" height="40">LiLi!<span>梨梨</span></div>
-  <span class="flex"></span>
-  <button data-do="read" class="text" id="device" title="从 iPhone 重新读取"></button>
-</header>
-<main>
- <section id="workspace">
+  <h1 class="brand"><img src="icon.png" alt="" width="58" height="58">LiLi!<span>梨梨</span></h1>
   <div class="headline">
-   <h1 id="heading">我的桌面</h1>
+   <span id="heading" hidden></span>
    <div id="comparison" role="group" aria-label="对照手机桌面" hidden>
     <button data-do="before">整理前</button>
     <button data-do="after">整理后</button>
@@ -37,6 +32,10 @@
    </button>
    <button data-do="apps" class="flat" id="backToUsage" hidden>退出预览</button>
   </div>
+  <button data-do="read" class="text" id="device" title="从 iPhone 重新读取"></button>
+</header>
+<main>
+ <section id="workspace">
   <div id="scroll"><div id="stage"></div></div>
   <div id="lower">
    <div id="dock"></div>

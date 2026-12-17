@@ -9,8 +9,8 @@ const snap={items,layout},dates=Array.from({length:27},(_,i)=>String(i+1));
 const stats=Object.fromEntries(ids.map((b,i)=>[b,dates.map((_,j)=>[j<10?i:0,0,0,0])]));
 stats.app4=dates.map((_,j)=>[j===1?800:0,0,0,0]);
 const pref={days:15,include:false,pin:[],omit:[],usage:{stats,dates}};
-assert.deepEqual(P.policy(),{days:10,keep:true,include:true,filter:true});
-assert.deepEqual(P.policy({days:14,keep:false,include:false,filter:false}),{days:14,keep:false,include:false,filter:false});
+assert.deepEqual(P.policy(),{days:10,include:true,filter:true});
+assert.deepEqual(P.policy({days:14,keep:false,include:false,filter:false}),{days:14,include:false,filter:false});
 const defaults=P.recommend(snap,{usage:pref.usage});
 assert(defaults.pages[0].includes('app40'));
 assert.deepEqual(defaults.pages[0].slice(0,2),['widget','app4']);
@@ -70,4 +70,41 @@ assert.deepEqual(pair.layout,initial);
 assert.deepEqual(optimized.pages[0],['other','widget','app4',...ids.slice(34).reverse()]);
 assert.deepEqual(optimized.dock,initial.dock);
 assert(optimized.pages[2].includes('link'));
+// A stale ordering preference must not reshuffle apps that stay on the same page.
+const home=['widget','app7','app9','link','app5','app4'];
+const familiar={items,layout:{dock:layout.dock,pages:[home],library:ids.slice(4).filter(id=>!home.includes(id))}};
+for(const keep of [false,true,undefined]){
+  const plan=P.recommend(familiar,{usage:pref.usage,include:false,keep});
+  assert.deepEqual(plan.pages,[home]);
+}
+// A full page with one borderline slot. The other 23 apps always qualify.
+const full=ids.slice(0,24),next=ids[24];
+const dense={items:Object.fromEntries(ids.slice(0,25).map(id=>[id,items[id]])),
+  layout:{dock:[],pages:[full,[next]],library:[]}};
+const daily=(n,days=20,start=0)=>dates.map((_,i)=>[i>=start&&i<start+days?n:0]);
+function compete(resident,challenger,manual){
+  const stats=Object.fromEntries(full.map(id=>[id,daily(20,27)]));
+  stats.app0=resident;stats[next]=challenger;
+  const prefs={usage:{dates,stats},filter:false};
+  const result=P.recommend(dense,prefs,manual);
+  assert(P.same(result,P.recommend({...dense,layout:result},prefs,manual)));
+  return result.pages;
+}
+const regular=daily(5),nearTie=daily(5);
+nearTie[0]=[6];
+assert.deepEqual(compete(regular,nearTie),dense.layout.pages);
+assert.deepEqual(compete(regular,daily(101,1,26)),dense.layout.pages);
+const swap=[[next,...full.slice(1)],['app0']];
+assert.deepEqual(compete(daily(101,1),regular),swap);
+assert.deepEqual(compete(daily(5,7),daily(5,7,20)),swap);
+assert.deepEqual(compete(regular,daily(12)),swap);
+assert.deepEqual(compete(regular,daily(12),new Set(['app0',next])),dense.layout.pages);
+
+// Flattening the folder would otherwise leave no contiguous 4 × 4 space.
+const mixed={items:{app0:items.app0,app1:items.app1,link:items.link,
+  small:{kind:'widget',w:2,h:2},large:{kind:'widget',w:4,h:4}},
+  layout:{dock:[],pages:[['link',{name:'folder',items:['app0','app1']},'small','large']],library:[]}};
+const flat=P.recommend(mixed,{filter:false});
+assert.deepEqual(flat.pages,[['small','large','link','app0','app1']]);
+assert(P.same(flat,P.recommend({...mixed,layout:flat},{filter:false})));
 console.log('Layout checks passed');

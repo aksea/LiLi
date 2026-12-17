@@ -26,9 +26,12 @@ for path in (app, *app.rglob("*")):
     required = 0o755 if path.is_dir() or path in executables else 0o644
     if mode & required != required or mode & 0o022:
         raise SystemExit(f"Unexpected permissions on {path}: {oct(mode)}")
-with TemporaryDirectory() as cache:
-    output = subprocess.check_output([engine, cache], input=b'{"action":"load"}')
-    assert json.loads(output) == {"snapshot": None}
+# Unknown operations must be rejected before USB discovery.
+with TemporaryDirectory() as root:
+    output = subprocess.check_output([engine, root], input=b'{"action":"offline-probe"}', timeout=20)
+    assert json.loads(output) == {"error": "未知的操作。"}
+    assert {p.name for p in Path(root).iterdir()} == {".lock"}
+    assert (Path(root) / ".lock").stat().st_size == 0
 binary = CArchiveReader(str(engine))
 modules = binary.open_embedded_archive(next(k for k in binary.toc if k.endswith(".pyz")))
 private = bytes(Path.home()) + b"/"

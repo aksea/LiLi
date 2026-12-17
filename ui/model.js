@@ -2,7 +2,7 @@
 'use strict';
 const Plan = (() => {
   function policy(p = {}) {
-    return {days:Math.max(1,Math.min(p.days ?? 10,30)),include:p.include ?? true,keep:p.keep ?? true,filter:p.filter ?? true};
+    return {days:Math.max(1,Math.min(p.days ?? 10,30)),include:p.include ?? true,filter:p.filter ?? true};
   }
   const clone = a => JSON.parse(JSON.stringify(a));
   const canFilter = (usage,days) => (usage?.dates?.length ?? 0) >= days;
@@ -44,41 +44,98 @@ const Plan = (() => {
     layout.pages.forEach(p=>positions(p,items));
     return layout;
   }
-  function recommend(snap, pref){
+  // Frequent switches within one day have diminishing weight. The newest
+  // complete day contributes up to 40% more than the oldest.
+  function priority(data,windowDays){
+    const span=Math.max(1,windowDays-1);
+    return data.reduce((sum,n,i)=>sum+n**0.75*(1+0.4*i/span),0);
+  }
+  function fillSlots(prior,chosen,items){
+    const incoming=chosen.filter(id=>!prior.includes(id));
+    const page=[];
+    for(const id of prior){
+      if(chosen.includes(id))page.push(id);
+      else if(incoming.length)page.push(incoming.shift());
+    }
+    page.push(...incoming);
+    // Expanding a folder can fragment the grid even when the total area fits.
+    try{positions(page,items);}
+    catch{
+      const widget=id=>items[id].kind==='widget';
+      return [...page.filter(widget),...page.filter(id=>!widget(id))];
+    }
+    return page;
+  }
+  function recommend(snap, pref, manual=new Set()){
     const {layout:l,items}=snap, scores=stats(items,pref.usage);
     const {days,include,filter}=policy(pref);
     const filterByDays=filter&&canFilter(pref.usage,days);
     const pin=new Set(pref.pin), omit=new Set(pref.omit);
     const dock=flatten(l.dock), on=all(l);
     if(dock.length>4)throw Error('Dock 含有文件夹，请先在 iPhone 上将其展开。');
-    const byCount=(a,b)=>scores[b].count-scores[a].count||scores[b].days-scores[a].days;
-    const space=24-flatten(l.pages[0]).filter(id=>items[id].kind!=='app').reduce((n,id)=>n+items[id].w*items[id].h,0);
-    const first=new Set([...on,...(include?l.library:[])].filter(id=>
-      !dock.includes(id)&&!omit.has(id)&&scores[id]?.count>0&&items[id].bundle===id
-    ).sort(byCount).slice(0,space));
-    const candidates=[...on,...l.library].filter(id=>{
-      if(dock.includes(id)||items[id].kind!=='app')return false;
-      if(items[id].bundle!==id||pin.has(id)||first.has(id))return true;
+
+    // Protect widgets, web shortcuts and this session's explicit placements.
+    const overflow=[],fixed=new Set();
+    const rows=l.pages.map(flatten).map(prior=>{
+      const chosen=prior.filter(id=>items[id].kind==='widget');
+      let space=24-chosen.reduce((n,id)=>n+items[id].w*items[id].h,0);
+      for(const id of prior){
+        if(items[id].kind==='webclip'||(items[id].kind==='app'&&manual.has(id))){
+          if(space>0){chosen.push(id);space--;}
+          else overflow.push(id);
+          fixed.add(id);
+        }
+      }
+      return {prior,chosen,space};
+    });
+    const front=rows[0],home=new Set(front.prior);
+    const rank=id=>priority(scores[id].data,pref.usage?.dates.length||0)*(home.has(id)?1.12:1);
+    const pool=[...on,...l.library].filter(id=>!dock.includes(id)&&!fixed.has(id)&&items[id].kind==='app');
+    // The 12% head start prevents near ties from constantly swapping pages.
+    const weights=new Map(pool.map(id=>[id,rank(id)]));
+    const ranked=pool.sort((a,b)=>weights.get(b)-weights.get(a));
+    const first=ranked.filter(id=>(include||on.includes(id))&&!omit.has(id)&&scores[id].count>0&&items[id].bundle===id)
+      .slice(0,front.space);
+    front.chosen.push(...first);
+    front.space-=first.length;
+    const remaining=new Set(ranked.filter(id=>{
+      if(first.includes(id))return false;
+      if(items[id].bundle!==id||pin.has(id))return true;
       if(!filterByDays)return on.includes(id);
       return !omit.has(id)&&(on.includes(id)||include)&&scores[id].days>=days;
-    });
-    const sorted=candidates.slice().sort((a,b)=>Number(first.has(b))-Number(first.has(a))||byCount(a,b));
-    // Keep widgets on their original pages. Fill available cells with the most used
-    // apps, preserving the previous relative order within each page where possible.
-    const clips=on.filter(id=>items[id].kind==='webclip');
+    }));
+    // Keep enough pages for all survivors and for the last anchored item.
+    let left=remaining.size+overflow.length;
+    const lastAnchor=rows.findLastIndex(row=>row.chosen.length);
+    for(let n=0;n<rows.length||left>0;n++){
+      if(n>=15)throw Error('图标无法平铺在 15 页内，请提高活跃天数。');
+      if(!rows[n])rows.push({prior:[],chosen:[],space:24});
+      const row=rows[n];
+      if(left<=0&&n>lastAnchor){rows.length=n;break;}
+      left-=row.space;
+      const staying=row.prior.filter(id=>remaining.has(id)).slice(0,row.space);
+      for(const id of staying)remaining.delete(id);
+      row.chosen.push(...staying);
+      row.space-=staying.length;
+    }
+    const arrivals=[...remaining,...overflow];
+    // Empty pages cannot be written. Avoid shifting a later widget page if
+    // a spare app can fill the gap without displacing a home-screen pick.
+    for(const row of rows){
+      if(row.chosen.length)continue;
+      if(!arrivals.length){
+        const donor=rows.slice(1).find(r=>r.chosen.length>1&&r.chosen.some(id=>scores[id]&&!fixed.has(id)));
+        if(!donor)break;
+        const index=donor.chosen.findLastIndex(id=>scores[id]&&!fixed.has(id));
+        arrivals.push(...donor.chosen.splice(index,1));
+      }
+      row.chosen.push(arrivals.shift());
+      row.space--;
+    }
     const pages=[];
-    for(let n=0;n<l.pages.length||sorted.length||clips.length;n++){
-      if(n>14)throw Error('图标无法平铺在 15 页内，请提高活跃天数。');
-      const prior=flatten(l.pages[n]||[]);
-      const widgets=prior.filter(id=>items[id].kind==='widget');
-      const space=24-widgets.reduce((a,id)=>a+items[id].w*items[id].h,0);
-      const reserved=clips.filter(id=>prior.includes(id)).slice(0,space);
-      reserved.forEach(id=>clips.splice(clips.indexOf(id),1));
-      const chosen=sorted.splice(0,space-reserved.length);
-      if(n>=l.pages.length-1)reserved.push(...clips.splice(0,space-reserved.length-chosen.length));
-      const page=prior.filter(id=>widgets.includes(id)||chosen.includes(id)||reserved.includes(id));
-      page.push(...chosen.filter(id=>!page.includes(id)),...reserved.filter(id=>!page.includes(id)));
-      if(page.length)pages.push(page);
+    for(const {prior,chosen,space} of rows){
+      chosen.push(...arrivals.splice(0,space));
+      if(chosen.length)pages.push(fillSlots(prior,chosen,items));
     }
     if(!pages.length){
       const id=on.find(id=>!dock.includes(id));
